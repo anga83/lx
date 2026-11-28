@@ -25,10 +25,11 @@ The current directory is used when no directory argument is provided.
 | `--help` | Show command-line help |
 
 Keyboard controls: `↑`/`↓` or `j`/`k` move the selection; clicking a row
-selects it; `Enter` opens a directory; `Backspace` goes to its parent; `n`,
+selects it; `Enter` opens a directory or asks before opening a file with the
+system default application; `Backspace` goes to the parent directory; `n`,
 `d`, `t`, and `s` select name, displayed date, type, and size sorting; `c`
-toggles between creation and modification dates; `r` reverses the order;
-`Ctrl+R` reloads; `?` toggles help; `q` quits.
+selects creation dates and `m` selects modification dates; `r` reverses the
+order; `Ctrl+R` reloads; `?` toggles help; `q` quits.
 
 Directory sizes sum regular files recursively without following symlinks.
 Creation dates are shown when the operating system and filesystem provide

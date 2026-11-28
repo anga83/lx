@@ -154,6 +154,10 @@ func TestDirectoryMarkerDistinguishesFolders(t *testing.T) {
 	if strings.Contains(file, "›") {
 		t.Fatalf("regular file unexpectedly has a directory marker: %q", file)
 	}
+	selectedFolder := renderFilenameWithMarkerStyle("folder", true, 12, false)
+	if !strings.HasPrefix(selectedFolder, "›") || strings.Contains(selectedFolder, "\x1b") {
+		t.Fatalf("selected folder marker is not styled as part of the selected row: %q", selectedFolder)
+	}
 }
 
 func TestViewKeepsColumnsWithinTerminalWidth(t *testing.T) {
@@ -189,7 +193,37 @@ func TestSortKeysChangeSortMode(t *testing.T) {
 	}
 	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
 	if !updated.(model).useCreationTime {
-		t.Fatal("creation date toggle did not turn on")
+		t.Fatal("creation date selection did not turn on")
+	}
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'m'}})
+	if updated.(model).useCreationTime {
+		t.Fatal("modified date selection did not turn on")
+	}
+}
+
+func TestEnterOnFileShowsOpenConfirmationAndNoCancels(t *testing.T) {
+	m := model{entries: []entry{{name: "document.pdf", path: "/tmp/document.pdf"}}}
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updatedModel := updated.(model)
+	if !updatedModel.openPrompt {
+		t.Fatal("Enter on a file did not open the confirmation prompt")
+	}
+	if updatedModel.openPromptPath != "/tmp/document.pdf" {
+		t.Fatalf("prompt path = %q, want /tmp/document.pdf", updatedModel.openPromptPath)
+	}
+	updated, _ = updatedModel.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+	if updated.(model).openPrompt {
+		t.Fatal("No did not cancel the open confirmation")
+	}
+}
+
+func TestFooterStaysCompactAtNarrowWidths(t *testing.T) {
+	m := model{mode: sortByName}
+	for _, width := range []int{80, 50, 30, 10} {
+		footer := fit(m.footer(width), width)
+		if lipgloss.Width(footer) > width {
+			t.Errorf("width %d footer has display width %d: %q", width, lipgloss.Width(footer), footer)
+		}
 	}
 }
 

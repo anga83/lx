@@ -2,7 +2,9 @@ package main
 
 import (
 	"fmt"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -22,6 +24,9 @@ type model struct {
 	loading         bool
 	showHelp        bool
 	useCreationTime bool
+	openPrompt      bool
+	openPromptPath  string
+	openPromptName  string
 	err             string
 }
 
@@ -29,6 +34,10 @@ type loadedMsg struct {
 	dir     string
 	entries []entry
 	err     error
+}
+
+type openResultMsg struct {
+	err error
 }
 
 var (
@@ -87,6 +96,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.cursor, m.offset = 0, 0
 		sortEntriesWithDateSource(m.entries, m.mode, m.reverse, m.useCreationTime)
 		return m, nil
+	case openResultMsg:
+		if msg.err != nil {
+			m.err = "Could not open file: " + msg.err.Error()
+		}
 	case tea.MouseMsg:
 		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft && !m.loading && m.err == "" {
 			row := msg.Y - 3
@@ -101,6 +114,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		m.keepCursorVisible()
 	case tea.KeyMsg:
+		if m.openPrompt {
+			switch strings.ToLower(msg.String()) {
+			case "y", "enter":
+				path := m.openPromptPath
+				m.openPrompt = false
+				m.openPromptPath, m.openPromptName = "", ""
+				m.err = ""
+				return m, openFileCmd(path)
+			case "n", "esc", "escape":
+				m.openPrompt = false
+				m.openPromptPath, m.openPromptName = "", ""
+			}
+			return m, nil
+		}
 		switch msg.String() {
 		case "ctrl+c", "q":
 			return m, tea.Quit
@@ -121,6 +148,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.err = ""
 				return m, m.load()
 			}
+			if m.cursor < len(m.entries) && !m.entries[m.cursor].isDir {
+				m.openPrompt = true
+				m.openPromptPath = m.entries[m.cursor].path
+				m.openPromptName = m.entries[m.cursor].name
+			}
 		case "backspace":
 			parent := filepath.Dir(m.dir)
 			if parent != m.dir {
@@ -138,7 +170,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "s":
 			m.setSort(sortBySize)
 		case "c":
-			m.useCreationTime = !m.useCreationTime
+			m.useCreationTime = true
+			sortEntriesWithDateSource(m.entries, m.mode, m.reverse, m.useCreationTime)
+			m.cursor, m.offset = 0, 0
+		case "m":
+			m.useCreationTime = false
 			sortEntriesWithDateSource(m.entries, m.mode, m.reverse, m.useCreationTime)
 			m.cursor, m.offset = 0, 0
 		case "r":
@@ -182,6 +218,9 @@ func (m model) listHeight() int {
 	if m.showHelp {
 		height -= 2
 	}
+	if m.openPrompt {
+		height--
+	}
 	if height < 1 {
 		return 1
 	}
@@ -211,6 +250,9 @@ func (m model) View() string {
 		for i := start; i < end; i++ {
 			item := m.entries[i]
 			nameCell := renderFilename(item.name, item.isDir, nameWidth)
+			if i == m.cursor {
+				nameCell = renderFilenameWithMarkerStyle(item.name, item.isDir, nameWidth, false)
+			}
 			size := formatSize(item.size)
 			if item.err != "" {
 				size = "ERR"
@@ -230,14 +272,16 @@ func (m model) View() string {
 	}
 
 	lines = append(lines, "")
-	status := fmt.Sprintf("Sort: %s%s | d date | c toggle date (%s) | n/t/s name/type/size | r reverse | q quit",
-		m.sortLabel(), reverseLabel(m.reverse), m.dateLabel())
+	status := m.footer(width)
 	if m.cursor < len(m.entries) && m.entries[m.cursor].err != "" {
 		status = "Error: " + m.entries[m.cursor].err
 	}
 	if m.showHelp {
-		lines = append(lines, fit("↑/↓ or j/k move · click selects · d sorts by shown date · c toggles date source", width))
-		lines = append(lines, fit("n name · t type · s size · r reverse · Ctrl+R reload · Enter opens · Backspace up · q quits", width))
+		lines = append(lines, fit("↑/↓ or j/k move · click selects · Enter opens/open dir · Backspace parent · q quit", width))
+		lines = append(lines, fit("n name · d date · t type · s size · c creation · m modified · r reverse · Ctrl+R reload", width))
+	}
+	if m.openPrompt {
+		status = fmt.Sprintf("Open %q with default application?  y yes · n no", m.openPromptName)
 	}
 	lines = append(lines, fit(status, width))
 	return strings.Join(lines, "\n")
@@ -289,10 +333,18 @@ func dateFormatForWidth(width int) string {
 }
 
 func renderFilename(name string, isDir bool, width int) string {
+	return renderFilenameWithMarkerStyle(name, isDir, width, true)
+}
+
+func renderFilenameWithMarkerStyle(name string, isDir bool, width int, colorDirectory bool) string {
 	marker := " "
 	suffix := ""
 	if isDir {
-		marker = directoryStyle.Render("›")
+		if colorDirectory {
+			marker = directoryStyle.Render("›")
+		} else {
+			marker = "›"
+		}
 		suffix = "/"
 	}
 	if width < 1 {
@@ -334,6 +386,34 @@ func (m model) sortLabel() string {
 		return "date"
 	}
 	return string(m.mode)
+}
+
+func (m model) footer(width int) string {
+	switch {
+	case width >= 100:
+		return "Sort: n name · d date · t type · s size · c created · m modified · r reverse | Enter open · Backspace parent · ? help · q quit"
+	case width >= 58:
+		return "Sort: n/d/t/s · c/m date source · r reverse | Enter open · Backspace parent · ? help"
+	case width >= 38:
+		return "Sort: n/d/t/s/r · c/m date | Enter open · Backspace parent · ? help"
+	default:
+		return "Sort n/d/t/s/r · c/m date | Enter open · Backspace parent · ?"
+	}
+}
+
+func openFileCmd(path string) tea.Cmd {
+	return func() tea.Msg {
+		var command *exec.Cmd
+		switch runtime.GOOS {
+		case "darwin":
+			command = exec.Command("open", path)
+		case "windows":
+			command = exec.Command("cmd", "/c", "start", "", path)
+		default:
+			command = exec.Command("xdg-open", path)
+		}
+		return openResultMsg{err: command.Start()}
+	}
 }
 
 func truncateFilename(name string, width int) (prefix, extension string, truncated bool) {
