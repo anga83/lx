@@ -5,6 +5,8 @@ hidden entries by default, displays recursive file sizes for directories, and
 supports sorting by name, date, extension, or size.
 Directories are marked with a subtle `›` before their names.
 
+![Screenshot](./boron.png)
+
 ## Requirements
 
 - Go 1.23 or newer
@@ -17,6 +19,12 @@ go build -o lx .
 ```
 
 The current directory is used when no directory argument is provided.
+
+## Releases
+
+Publish a GitHub Release from a version tag such as `v1.0.0`. The release
+workflow attaches compressed binaries and SHA-256 checksums for macOS arm64,
+Linux amd64, and Linux arm64.
 
 | Flag | Description |
 | --- | --- |
