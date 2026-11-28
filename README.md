@@ -22,9 +22,10 @@ The current directory is used when no directory argument is provided.
 
 ## Releases
 
-Publish a GitHub Release from a version tag such as `v1.0.0`. The release
-workflow attaches compressed binaries and SHA-256 checksums for macOS arm64,
-Linux amd64, and Linux arm64.
+Push a version tag such as `v1.0.0` to automatically create a GitHub Release
+with compressed binaries and SHA-256 checksums for macOS arm64, Linux amd64,
+and Linux arm64. To build an existing tag, run the `Release` workflow manually
+from the Actions tab and enter the tag.
 
 | Flag | Description |
 | --- | --- |

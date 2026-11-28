@@ -1,49 +1,58 @@
 name: Release
 
 on:
-  release:
-    types: [published]
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to build and release
+        required: true
+        default: v1.0.0
+        type: string
 
 permissions:
   contents: write
 
 jobs:
-  build:
+  release:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        include:
-          - goos: darwin
-            goarch: arm64
-          - goos: linux
-            goarch: amd64
-          - goos: linux
-            goarch: arm64
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
-      - name: Build release archive
-        env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
+      - name: Build release archives
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          asset="lx_${version}_${GOOS}_${GOARCH}"
+          case "$RELEASE_TAG" in
+            v*) ;;
+            *) echo "Tag must start with v: $RELEASE_TAG" >&2; exit 1 ;;
+          esac
+
+          version="${RELEASE_TAG#v}"
           mkdir -p dist
-          CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" \
-            go build -trimpath -ldflags="-s -w" -o "dist/$asset" .
-          tar -C dist -czf "dist/${asset}.tar.gz" "$asset"
-          sha256sum "dist/${asset}.tar.gz" > "dist/${asset}.tar.gz.sha256"
-      - name: Upload release assets
+          for target in darwin/arm64 linux/amd64 linux/arm64; do
+            GOOS="${target%/*}"
+            GOARCH="${target#*/}"
+            asset="lx_${version}_${GOOS}_${GOARCH}"
+            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" \
+              go build -trimpath -ldflags="-s -w" -o "dist/$asset" .
+            tar -C dist -czf "dist/${asset}.tar.gz" "$asset"
+            sha256sum "dist/${asset}.tar.gz" > "dist/${asset}.tar.gz.sha256"
+          done
+      - name: Create GitHub Release and upload assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          asset="lx_${version}_${{ matrix.goos }}_${{ matrix.goarch }}"
-          gh release upload "$GITHUB_REF_NAME" \
-            "dist/${asset}.tar.gz" \
-            "dist/${asset}.tar.gz.sha256" \
-            --clobber
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" dist/* --clobber
+          else
+            gh release create "$RELEASE_TAG" dist/* \
+              --title "$RELEASE_TAG" \
+              --generate-notes
+          fi
