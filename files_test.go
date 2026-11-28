@@ -9,6 +9,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/djherbis/times"
 	"github.com/mattn/go-runewidth"
 )
 
@@ -17,8 +18,8 @@ func TestFormatSize(t *testing.T) {
 		size int64
 		want string
 	}{
-		{size: 0, want: "0 B"},
-		{size: 999, want: "999 B"},
+		{size: 0, want: "0  B"},
+		{size: 999, want: "999  B"},
 		{size: 1024, want: "1.0 KB"},
 		{size: 1258291, want: "1.2 MB"},
 	}
@@ -138,9 +139,20 @@ func TestTruncateFilenamePreservesExtensionWithinWidth(t *testing.T) {
 	if got := runewidth.StringWidth(prefix) + 3 + runewidth.StringWidth(extension); got > width {
 		t.Fatalf("truncated width = %d, exceeds %d", got, width)
 	}
-	rendered := renderFilename(name, name, false, width)
+	rendered := renderFilename(name, false, width)
 	if !strings.Contains(rendered, ".pdf") || lipgloss.Width(rendered) > width {
 		t.Fatalf("rendered truncated name does not preserve its extension within width: %q", rendered)
+	}
+}
+
+func TestDirectoryMarkerDistinguishesFolders(t *testing.T) {
+	folder := renderFilename("folder", true, 12)
+	file := renderFilename("file.txt", false, 12)
+	if !strings.HasPrefix(folder, "›") || !strings.HasSuffix(strings.TrimRight(folder, " "), "/") {
+		t.Fatalf("directory name lacks its marker or slash: %q", folder)
+	}
+	if strings.Contains(file, "›") {
+		t.Fatalf("regular file unexpectedly has a directory marker: %q", file)
 	}
 }
 
@@ -170,6 +182,80 @@ func TestSortKeysChangeSortMode(t *testing.T) {
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
 	if got := updated.(model).mode; got != sortBySize {
 		t.Fatalf("sort key selected %q, want %q", got, sortBySize)
+	}
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	if got := updated.(model).mode; got != sortByModified {
+		t.Fatalf("date sort key selected %q, want %q", got, sortByModified)
+	}
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+	if !updated.(model).useCreationTime {
+		t.Fatal("creation date toggle did not turn on")
+	}
+}
+
+func TestDateSortUsesSelectedDateAndKeepsMissingCreationTimesLast(t *testing.T) {
+	base := time.Date(2025, time.January, 1, 0, 0, 0, 0, time.UTC)
+	items := []entry{
+		{name: "mod-new", modTime: base.Add(3 * time.Hour), creationTime: base.Add(time.Hour), hasCreationTime: true},
+		{name: "created-new", modTime: base.Add(time.Hour), creationTime: base.Add(3 * time.Hour), hasCreationTime: true},
+		{name: "unavailable", modTime: base.Add(2 * time.Hour)},
+	}
+	tests := []struct {
+		name        string
+		useCreation bool
+		reverse     bool
+		want        []string
+	}{
+		{name: "modification date", want: []string{"mod-new", "unavailable", "created-new"}},
+		{name: "creation date", useCreation: true, want: []string{"created-new", "mod-new", "unavailable"}},
+		{name: "creation date ascending", useCreation: true, reverse: true, want: []string{"mod-new", "created-new", "unavailable"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			copyOfItems := append([]entry(nil), items...)
+			sortEntriesWithDateSource(copyOfItems, sortByModified, test.reverse, test.useCreation)
+			got := make([]string, len(copyOfItems))
+			for i, item := range copyOfItems {
+				got[i] = item.name
+			}
+			if strings.Join(got, ",") != strings.Join(test.want, ",") {
+				t.Fatalf("sort result = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
+func TestClickSelectsVisibleRow(t *testing.T) {
+	m := model{
+		entries: []entry{{name: "first"}, {name: "second"}, {name: "third"}},
+		height:  10,
+	}
+	updated, _ := m.Update(tea.MouseMsg(tea.MouseEvent{
+		X:      2,
+		Y:      4,
+		Button: tea.MouseButtonLeft,
+		Action: tea.MouseActionPress,
+	}))
+	if got := updated.(model).cursor; got != 1 {
+		t.Fatalf("click selected row %d, want 1", got)
+	}
+}
+
+func TestFileCreationTimeWhenSupported(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "created.txt")
+	if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fileTimes, err := times.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !fileTimes.HasBirthTime() {
+		t.Skip("the operating system or filesystem does not provide a birth time")
+	}
+	created, available := fileCreationTime(path)
+	if !available || created.IsZero() {
+		t.Fatalf("fileCreationTime() = (%v, %t), expected an available timestamp", created, available)
 	}
 }
 

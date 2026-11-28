@@ -11,17 +11,18 @@ import (
 )
 
 type model struct {
-	dir      string
-	entries  []entry
-	cursor   int
-	offset   int
-	width    int
-	height   int
-	mode     sortMode
-	reverse  bool
-	loading  bool
-	showHelp bool
-	err      string
+	dir             string
+	entries         []entry
+	cursor          int
+	offset          int
+	width           int
+	height          int
+	mode            sortMode
+	reverse         bool
+	loading         bool
+	showHelp        bool
+	useCreationTime bool
+	err             string
 }
 
 type loadedMsg struct {
@@ -31,8 +32,15 @@ type loadedMsg struct {
 }
 
 var (
-	mutedStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
-	selectedStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("212"))
+	mutedStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
+	directoryStyle = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{
+		Light: "#007d9c",
+		Dark:  "#58c4dc",
+	})
+	selectedStyle = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(lipgloss.AdaptiveColor{Light: "#102a43", Dark: "#ffffff"}).
+			Background(lipgloss.AdaptiveColor{Light: "#c9e8ff", Dark: "#005f87"})
 )
 
 func newModel(dir string, mode sortMode, reverse bool) model {
@@ -51,10 +59,11 @@ func (m model) Init() tea.Cmd {
 
 func (m model) load() tea.Cmd {
 	dir := m.dir
+	useCreationTime := m.useCreationTime
 	return func() tea.Msg {
 		entries, err := loadEntries(dir)
 		if err == nil {
-			sortEntries(entries, m.mode, m.reverse)
+			sortEntriesWithDateSource(entries, m.mode, m.reverse, useCreationTime)
 		}
 		return loadedMsg{dir: dir, entries: entries, err: err}
 	}
@@ -76,8 +85,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.entries = msg.entries
 		m.cursor, m.offset = 0, 0
-		sortEntries(m.entries, m.mode, m.reverse)
+		sortEntriesWithDateSource(m.entries, m.mode, m.reverse, m.useCreationTime)
 		return m, nil
+	case tea.MouseMsg:
+		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft && !m.loading && m.err == "" {
+			row := msg.Y - 3
+			if row >= 0 && row < m.listHeight() {
+				index := m.offset + row
+				if index < len(m.entries) {
+					m.cursor = index
+				}
+			}
+		}
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.keepCursorVisible()
@@ -112,15 +131,19 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "n":
 			m.setSort(sortByName)
-		case "m":
+		case "d":
 			m.setSort(sortByModified)
 		case "t":
 			m.setSort(sortByType)
 		case "s":
 			m.setSort(sortBySize)
+		case "c":
+			m.useCreationTime = !m.useCreationTime
+			sortEntriesWithDateSource(m.entries, m.mode, m.reverse, m.useCreationTime)
+			m.cursor, m.offset = 0, 0
 		case "r":
 			m.reverse = !m.reverse
-			sortEntries(m.entries, m.mode, m.reverse)
+			sortEntriesWithDateSource(m.entries, m.mode, m.reverse, m.useCreationTime)
 			m.cursor = 0
 			m.offset = 0
 		case "ctrl+r":
@@ -137,7 +160,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *model) setSort(mode sortMode) {
 	m.mode = mode
 	m.reverse = false
-	sortEntries(m.entries, m.mode, m.reverse)
+	sortEntriesWithDateSource(m.entries, m.mode, m.reverse, m.useCreationTime)
 	m.cursor = 0
 	m.offset = 0
 }
@@ -170,11 +193,11 @@ func (m model) View() string {
 	if width < 1 {
 		width = 80
 	}
-	title := fmt.Sprintf("lx  %s  [%s%s]", m.dir, m.mode, reverseLabel(m.reverse))
+	title := fmt.Sprintf("lx  %s  [%s%s]", m.dir, m.sortLabel(), reverseLabel(m.reverse))
 	lines := []string{fit(title, width), ""}
 	nameWidth, sizeWidth, dateWidth, gap := m.columns(width)
 	header := padRight("NAME", nameWidth) + strings.Repeat(" ", gap) +
-		padLeft("SIZE", sizeWidth) + strings.Repeat(" ", gap) + padRight("MODIFIED", dateWidth)
+		padLeft("SIZE", sizeWidth) + strings.Repeat(" ", gap) + padRight(m.dateLabel(), dateWidth)
 	lines = append(lines, header)
 
 	if m.loading {
@@ -187,18 +210,14 @@ func (m model) View() string {
 		dateFormat := dateFormatForWidth(dateWidth)
 		for i := start; i < end; i++ {
 			item := m.entries[i]
-			name := item.name
-			if item.isDir {
-				name += "/"
-			}
-			nameCell := renderFilename(name, item.name, item.isDir, nameWidth)
+			nameCell := renderFilename(item.name, item.isDir, nameWidth)
 			size := formatSize(item.size)
 			if item.err != "" {
 				size = "ERR"
 			}
-			date := ""
-			if !item.modTime.IsZero() {
-				date = item.modTime.Format(dateFormat)
+			date := "—"
+			if itemDate, available := entryDate(item, m.useCreationTime); available {
+				date = itemDate.Format(dateFormat)
 			}
 			row := nameCell + strings.Repeat(" ", gap) +
 				padLeft(fit(size, sizeWidth), sizeWidth) + strings.Repeat(" ", gap) +
@@ -211,14 +230,14 @@ func (m model) View() string {
 	}
 
 	lines = append(lines, "")
-	status := fmt.Sprintf("Sort: %s%s | n/m/t/s sort | r reverse | Enter open | Backspace up | ? help | q quit",
-		m.mode, reverseLabel(m.reverse))
+	status := fmt.Sprintf("Sort: %s%s | d date | c toggle date (%s) | n/t/s name/type/size | r reverse | q quit",
+		m.sortLabel(), reverseLabel(m.reverse), m.dateLabel())
 	if m.cursor < len(m.entries) && m.entries[m.cursor].err != "" {
 		status = "Error: " + m.entries[m.cursor].err
 	}
 	if m.showHelp {
-		lines = append(lines, fit("↑/↓ or j/k move · n name · m modified · t type · s size · r reverse · Ctrl+R reload", width))
-		lines = append(lines, fit("Enter opens a directory · Backspace goes to parent · ? hides help · q quits", width))
+		lines = append(lines, fit("↑/↓ or j/k move · click selects · d sorts by shown date · c toggles date source", width))
+		lines = append(lines, fit("n name · t type · s size · r reverse · Ctrl+R reload · Enter opens · Backspace up · q quits", width))
 	}
 	lines = append(lines, fit(status, width))
 	return strings.Join(lines, "\n")
@@ -269,18 +288,29 @@ func dateFormatForWidth(width int) string {
 	}
 }
 
-func renderFilename(displayName, original string, isDir bool, width int) string {
+func renderFilename(name string, isDir bool, width int) string {
+	marker := " "
 	suffix := ""
-	name := original
 	if isDir {
+		marker = directoryStyle.Render("›")
 		suffix = "/"
 	}
+	if width < 1 {
+		return ""
+	}
+	if width == 1 {
+		return marker
+	}
+	return marker + renderName(name, suffix, width-1)
+}
+
+func renderName(name, suffix string, width int) string {
 	if runewidth.StringWidth(name)+runewidth.StringWidth(suffix) <= width {
 		return padRight(name+suffix, width)
 	}
 	available := width - runewidth.StringWidth(suffix)
 	if available < 1 {
-		return fit(displayName, width)
+		return fit(name+suffix, width)
 	}
 	if available < 3 {
 		return padRight(fit(name, available)+suffix, width)
@@ -290,6 +320,20 @@ func renderFilename(displayName, original string, isDir bool, width int) string 
 		return padRight(prefix+extension+suffix, width)
 	}
 	return prefix + mutedStyle.Render("...") + extension + suffix + strings.Repeat(" ", max(0, width-runewidth.StringWidth(prefix)-3-runewidth.StringWidth(extension)-runewidth.StringWidth(suffix)))
+}
+
+func (m model) dateLabel() string {
+	if m.useCreationTime {
+		return "CREATION"
+	}
+	return "MODIFIED"
+}
+
+func (m model) sortLabel() string {
+	if m.mode == sortByModified {
+		return "date"
+	}
+	return string(m.mode)
 }
 
 func truncateFilename(name string, width int) (prefix, extension string, truncated bool) {

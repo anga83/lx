@@ -32,7 +32,7 @@ func main() {
 		dir = flag.Arg(0)
 	}
 
-	program := tea.NewProgram(newModel(dir, mode, *reverseFlag), tea.WithAltScreen())
+	program := tea.NewProgram(newModel(dir, mode, *reverseFlag), tea.WithAltScreen(), tea.WithMouseCellMotion())
 	if _, err := program.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "lx: %v\n", err)
 		os.Exit(1)

@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/djherbis/times"
 )
 
 type sortMode string
@@ -19,13 +21,15 @@ const (
 )
 
 type entry struct {
-	name     string
-	path     string
-	size     int64
-	modTime  time.Time
-	isDir    bool
-	isParent bool
-	err      string
+	name            string
+	path            string
+	size            int64
+	modTime         time.Time
+	creationTime    time.Time
+	hasCreationTime bool
+	isDir           bool
+	isParent        bool
+	err             string
 }
 
 func parseSortMode(value string) (sortMode, bool) {
@@ -62,6 +66,7 @@ func loadEntries(dir string) ([]entry, error) {
 		}
 
 		current.modTime = info.ModTime()
+		current.creationTime, current.hasCreationTime = fileCreationTime(path)
 		current.isDir = info.IsDir()
 		if current.isDir {
 			current.size, infoErr = directorySize(path)
@@ -102,16 +107,21 @@ func directorySize(root string) (int64, error) {
 }
 
 func sortEntries(entries []entry, mode sortMode, reverse bool) {
+	sortEntriesWithDateSource(entries, mode, reverse, false)
+}
+
+func sortEntriesWithDateSource(entries []entry, mode sortMode, reverse, useCreationTime bool) {
 	sort.SliceStable(entries, func(i, j int) bool {
 		left, right := entries[i], entries[j]
 		if left.isParent != right.isParent {
 			return left.isParent
 		}
+		if mode == sortByModified {
+			return dateEntryLess(left, right, reverse, useCreationTime)
+		}
 
 		var less bool
 		switch mode {
-		case sortByModified:
-			less = left.modTime.After(right.modTime)
 		case sortByType:
 			leftExt, rightExt := strings.ToLower(fileExtension(left.name)), strings.ToLower(fileExtension(right.name))
 			if leftExt == rightExt {
@@ -129,6 +139,36 @@ func sortEntries(entries []entry, mode sortMode, reverse bool) {
 		}
 		return less
 	})
+}
+
+func dateEntryLess(left, right entry, reverse, useCreationTime bool) bool {
+	leftDate, leftAvailable := entryDate(left, useCreationTime)
+	rightDate, rightAvailable := entryDate(right, useCreationTime)
+	if leftAvailable != rightAvailable {
+		return leftAvailable
+	}
+	if !leftAvailable || leftDate.Equal(rightDate) {
+		return false
+	}
+	if reverse {
+		return leftDate.Before(rightDate)
+	}
+	return leftDate.After(rightDate)
+}
+
+func entryDate(item entry, useCreationTime bool) (time.Time, bool) {
+	if useCreationTime {
+		return item.creationTime, item.hasCreationTime
+	}
+	return item.modTime, !item.modTime.IsZero()
+}
+
+func fileCreationTime(path string) (time.Time, bool) {
+	fileTimes, err := times.Lstat(path)
+	if err != nil || !fileTimes.HasBirthTime() {
+		return time.Time{}, false
+	}
+	return fileTimes.BirthTime(), true
 }
 
 func entriesEqual(left, right entry, mode sortMode) bool {
@@ -156,7 +196,7 @@ func fileExtension(name string) string {
 func formatSize(size int64) string {
 	const unit = 1024
 	if size < unit {
-		return fmt.Sprintf("%d B", size)
+		return fmt.Sprintf("%d  B", size)
 	}
 	value := float64(size)
 	units := []string{"KB", "MB", "GB", "TB", "PB", "EB"}

@@ -2,7 +2,8 @@
 
 `lx` is an interactive, three-column file browser for the terminal. It shows
 hidden entries by default, displays recursive file sizes for directories, and
-supports sorting by name, modification time, extension, or size.
+supports sorting by name, date, extension, or size.
+Directories are marked with a subtle `›` before their names.
 
 ## Requirements
 
@@ -23,11 +24,13 @@ The current directory is used when no directory argument is provided.
 | `--reverse` | Reverse the selected sort's default direction |
 | `--help` | Show command-line help |
 
-Keyboard controls: `↑`/`↓` or `j`/`k` move the selection; `Enter` opens a
-directory; `Backspace` goes to its parent; `n`, `m`, `t`, and `s` select
-name, modification date, type, and size sorting; `r` reverses the order;
+Keyboard controls: `↑`/`↓` or `j`/`k` move the selection; clicking a row
+selects it; `Enter` opens a directory; `Backspace` goes to its parent; `n`,
+`d`, `t`, and `s` select name, displayed date, type, and size sorting; `c`
+toggles between creation and modification dates; `r` reverses the order;
 `Ctrl+R` reloads; `?` toggles help; `q` quits.
 
 Directory sizes sum regular files recursively without following symlinks.
-Unreadable entries are marked and their errors are shown in the status line
-when selected.
+Creation dates are shown when the operating system and filesystem provide
+them; otherwise the date cell displays `—`. Unreadable entries are marked and
+their errors are shown in the status line when selected.
