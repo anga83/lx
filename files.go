@@ -1,0 +1,170 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+type sortMode string
+
+const (
+	sortByName     sortMode = "name"
+	sortByModified sortMode = "modified"
+	sortByType     sortMode = "type"
+	sortBySize     sortMode = "size"
+)
+
+type entry struct {
+	name     string
+	path     string
+	size     int64
+	modTime  time.Time
+	isDir    bool
+	isParent bool
+	err      string
+}
+
+func parseSortMode(value string) (sortMode, bool) {
+	mode := sortMode(strings.ToLower(value))
+	switch mode {
+	case sortByName, sortByModified, sortByType, sortBySize:
+		return mode, true
+	default:
+		return "", false
+	}
+}
+
+func loadEntries(dir string) ([]entry, error) {
+	items, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	entries := make([]entry, 0, len(items)+1)
+	absoluteDir, absErr := filepath.Abs(dir)
+	parent := filepath.Dir(absoluteDir)
+	if absErr == nil && parent != absoluteDir {
+		entries = append(entries, entry{name: "..", path: parent, isDir: true, isParent: true})
+	}
+
+	for _, item := range items {
+		path := filepath.Join(dir, item.Name())
+		info, infoErr := item.Info()
+		current := entry{name: item.Name(), path: path}
+		if infoErr != nil {
+			current.err = infoErr.Error()
+			entries = append(entries, current)
+			continue
+		}
+
+		current.modTime = info.ModTime()
+		current.isDir = info.IsDir()
+		if current.isDir {
+			current.size, infoErr = directorySize(path)
+		} else {
+			current.size = info.Size()
+		}
+		if infoErr != nil {
+			current.err = infoErr.Error()
+		}
+		entries = append(entries, current)
+	}
+
+	return entries, nil
+}
+
+func directorySize(root string) (int64, error) {
+	var total int64
+	err := filepath.WalkDir(root, func(path string, item os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if path == root || item.IsDir() {
+			return nil
+		}
+		info, err := item.Info()
+		if err != nil {
+			return err
+		}
+		if info.Mode().IsRegular() {
+			total += info.Size()
+		}
+		return nil
+	})
+	if err != nil {
+		return total, fmt.Errorf("scan directory: %w", err)
+	}
+	return total, nil
+}
+
+func sortEntries(entries []entry, mode sortMode, reverse bool) {
+	sort.SliceStable(entries, func(i, j int) bool {
+		left, right := entries[i], entries[j]
+		if left.isParent != right.isParent {
+			return left.isParent
+		}
+
+		var less bool
+		switch mode {
+		case sortByModified:
+			less = left.modTime.After(right.modTime)
+		case sortByType:
+			leftExt, rightExt := strings.ToLower(fileExtension(left.name)), strings.ToLower(fileExtension(right.name))
+			if leftExt == rightExt {
+				less = strings.ToLower(left.name) < strings.ToLower(right.name)
+			} else {
+				less = leftExt < rightExt
+			}
+		case sortBySize:
+			less = left.size > right.size
+		default:
+			less = strings.ToLower(left.name) < strings.ToLower(right.name)
+		}
+		if reverse {
+			return !less && !entriesEqual(left, right, mode)
+		}
+		return less
+	})
+}
+
+func entriesEqual(left, right entry, mode sortMode) bool {
+	switch mode {
+	case sortByModified:
+		return left.modTime.Equal(right.modTime)
+	case sortByType:
+		return strings.EqualFold(fileExtension(left.name), fileExtension(right.name)) &&
+			strings.EqualFold(left.name, right.name)
+	case sortBySize:
+		return left.size == right.size
+	default:
+		return strings.EqualFold(left.name, right.name)
+	}
+}
+
+func fileExtension(name string) string {
+	extension := filepath.Ext(name)
+	if extension == name {
+		return ""
+	}
+	return extension
+}
+
+func formatSize(size int64) string {
+	const unit = 1024
+	if size < unit {
+		return fmt.Sprintf("%d B", size)
+	}
+	value := float64(size)
+	units := []string{"KB", "MB", "GB", "TB", "PB", "EB"}
+	for _, suffix := range units {
+		value /= unit
+		if value < unit || suffix == units[len(units)-1] {
+			return fmt.Sprintf("%.1f %s", value, suffix)
+		}
+	}
+	return fmt.Sprintf("%.1f EB", value)
+}
