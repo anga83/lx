@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -23,24 +24,12 @@ func TestQuickLookIsAvailableOnlyOnMacOS(t *testing.T) {
 	}
 }
 
-func TestQuickLookCommandPreservesFileAndDirectoryPaths(t *testing.T) {
+func TestQuickLookCommandPassesFileAndDirectoryPathsAsArguments(t *testing.T) {
 	for _, path := range []string{"/tmp/a file.txt", "/tmp/a directory"} {
-		message := quickLookCmd(path)().(quickLookRequestMsg)
-		if message.path != path {
-			t.Errorf("quickLookCmd(%q) path = %q, want %q", path, message.path, path)
+		command := quickLookExec(path)
+		if want := []string{"qlmanage", "-p", path}; !reflect.DeepEqual(command.Args, want) {
+			t.Errorf("quickLookExec(%q) args = %q, want %q", path, command.Args, want)
 		}
-	}
-}
-
-func TestQuickLookRequestRunsOutsideModelUpdate(t *testing.T) {
-	m := model{dir: "/tmp", cursor: 1}
-	updated, command := m.Update(quickLookRequestMsg{path: "/tmp/preview file.pdf"})
-	if command == nil {
-		t.Fatal("Quick Look request did not return a command")
-	}
-	got := updated.(model)
-	if got.dir != m.dir || got.cursor != m.cursor {
-		t.Fatalf("Quick Look request changed navigation or selection: dir=%q cursor=%d", got.dir, got.cursor)
 	}
 }
 

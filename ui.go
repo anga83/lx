@@ -52,10 +52,6 @@ type quickLookResultMsg struct {
 	err error
 }
 
-type quickLookRequestMsg struct {
-	path string
-}
-
 var (
 	mutedStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
 	directoryStyle = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{
@@ -133,12 +129,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case quickLookResultMsg:
 		if msg.err != nil {
 			m.err = "Could not preview with Quick Look: " + msg.err.Error()
-		}
-	case quickLookRequestMsg:
-		path := msg.path
-		return m, func() tea.Msg {
-			err := quickLookPreview(path)
-			return quickLookResultMsg{err: err}
 		}
 	case tea.MouseMsg:
 		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft && !m.loading && m.err == "" {
@@ -879,9 +869,13 @@ func supportsQuickLook(goos string) bool {
 	return goos == "darwin"
 }
 
+func quickLookExec(path string) *exec.Cmd {
+	return exec.Command("qlmanage", "-p", path)
+}
+
 func quickLookCmd(path string) tea.Cmd {
 	return func() tea.Msg {
-		return quickLookRequestMsg{path: path}
+		return quickLookResultMsg{err: quickLookExec(path).Run()}
 	}
 }
 

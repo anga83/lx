@@ -14,8 +14,8 @@
 - Shows file dates when available and reports errors for unreadable entries.
 - Opens directories in the browser and asks before opening files with the
   system default application.
-- On macOS, press `Space` to open a separate Quick Look preview window for the
-  selected file or directory; `lx` remains running.
+- On macOS, press `Space` to preview the selected file or directory in Quick
+  Look without leaving `lx`.
 - Filters the current directory live with `/`: plain text matches a
   case-insensitive substring, while glob patterns such as `*.pdf` match
   filenames case-insensitively.
@@ -26,9 +26,6 @@
 go build -o lx .
 ./lx [flags] [directory]
 ```
-
-On macOS, Quick Look previews are opened with the system `qlmanage` tool. The
-build does not require cgo.
 
 The current directory is used when no directory argument is provided.
 
@@ -46,7 +43,7 @@ The current directory is used when no directory argument is provided.
 | `↑` / `↓` | Move the selection; also navigate search results |
 | `j` / `k` | Move down / up when not searching |
 | `Enter` | Open a directory, or ask before opening a file |
-| `Space` | Open the selected file or directory in Quick Look (macOS; not while searching) |
+| `Space` | Preview the selected file or directory in Quick Look (macOS; not while searching) |
 | `Backspace` | Go to the parent directory; while searching, delete the last query character and exit search when empty |
 | `/` | Start a live search in the current directory |
 | `Esc` | Clear and exit search; otherwise close help |
