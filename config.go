@@ -12,6 +12,8 @@ import (
 
 type columnID string
 
+type quickLookMode string
+
 const (
 	columnName     columnID = "name"
 	columnSize     columnID = "size"
@@ -20,6 +22,11 @@ const (
 	columnType     columnID = "type"
 	columnRights   columnID = "rights"
 	columnOwner    columnID = "owner"
+)
+
+const (
+	quickLookQLManage quickLookMode = "qlmanage"
+	quickLookNative   quickLookMode = "native"
 )
 
 var availableColumns = []columnID{
@@ -33,10 +40,12 @@ type appConfig struct {
 	columns         []columnID
 	status          []string
 	showSummary     bool
+	quickLook       quickLookMode
 }
 
 type configFile struct {
-	Sort struct {
+	QuickLook *string `yaml:"quicklook"`
+	Sort      struct {
 		By      *string `yaml:"by"`
 		Date    *string `yaml:"date"`
 		Reverse *bool   `yaml:"reverse"`
@@ -50,8 +59,9 @@ type configFile struct {
 
 func defaultConfig() appConfig {
 	return appConfig{
-		mode:    sortByName,
-		columns: []columnID{columnName, columnSize, columnModified},
+		mode:      sortByName,
+		columns:   []columnID{columnName, columnSize, columnModified},
+		quickLook: quickLookQLManage,
 		status: []string{
 			"search", " · ", "sort", " · ", "date", " · ", "reverse", " | ",
 			"open", " · ", "parent", " · ", "help", " · ", "quit",
@@ -91,6 +101,14 @@ func loadConfigFile(path string) (appConfig, error) {
 		return appConfig{}, fmt.Errorf("parse config %s: %w", path, err)
 	}
 
+	if raw.QuickLook != nil {
+		switch quickLookMode(*raw.QuickLook) {
+		case quickLookQLManage, quickLookNative:
+			config.quickLook = quickLookMode(*raw.QuickLook)
+		default:
+			return appConfig{}, fmt.Errorf("config %s: quicklook must be qlmanage or native", path)
+		}
+	}
 	if raw.Sort.By != nil {
 		mode, ok := parseSortMode(*raw.Sort.By)
 		if !ok {

@@ -71,8 +71,12 @@ On macOS and Linux, `lx` reads `~/.config/lx/config.yml` if it exists. Create
 the directory and file yourself; omitted settings use the defaults shown
 below. Invalid YAML or unsupported values are reported before the TUI starts.
 Explicit `--sort` and `--reverse` flags override their matching config values.
+Quick Look is macOS-only; its backend can be selected with `quicklook`.
 
 ```yaml
+# Quick Look backend: qlmanage or native (defaults to qlmanage).
+quicklook: qlmanage
+
 # sort.by: name, modified, type, or size; sort.date: modified or creation.
 # sort.reverse is a boolean and defaults to false.
 sort:
@@ -111,6 +115,14 @@ status:
 summary:
   enabled: false
 ```
+
+The `qlmanage` backend may show a Dock icon and a `[DEBUG]` label, but does not
+need Accessibility permission for the terminal. The native backend avoids
+those `qlmanage` artifacts; macOS may require granting Accessibility access to
+the terminal application in System Settings under Privacy & Security >
+Accessibility. The native backend uses the experimental in-process Quick Look
+panel helper (launched as a separate `lx` process) and may be less reliable on
+some macOS versions.
 
 The available columns are `name`, `size`, `modified`, `creation`, `type`,
 `rights`, and `owner`. The list order is the display order and must contain at

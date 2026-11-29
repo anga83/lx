@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"os"
 	"reflect"
 	"runtime"
 	"strings"
@@ -26,10 +27,37 @@ func TestQuickLookIsAvailableOnlyOnMacOS(t *testing.T) {
 
 func TestQuickLookCommandPassesFileAndDirectoryPathsAsArguments(t *testing.T) {
 	for _, path := range []string{"/tmp/a file.txt", "/tmp/a directory"} {
-		command := quickLookExec(path)
+		command, err := quickLookExec(path, quickLookQLManage)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if want := []string{"qlmanage", "-p", path}; !reflect.DeepEqual(command.Args, want) {
 			t.Errorf("quickLookExec(%q) args = %q, want %q", path, command.Args, want)
 		}
+	}
+}
+
+func TestNativeQuickLookCommandUsesInternalHelper(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, err := quickLookExec("/tmp/a file.txt", quickLookNative)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{executable, quickLookHelperFlag, "/tmp/a file.txt"}; !reflect.DeepEqual(command.Args, want) {
+		t.Fatalf("native quickLookExec args = %q, want %q", command.Args, want)
+	}
+}
+
+func TestQuickLookCommandDefaultsToQLManage(t *testing.T) {
+	command, err := quickLookExec("/tmp/file.txt", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"qlmanage", "-p", "/tmp/file.txt"}; !reflect.DeepEqual(command.Args, want) {
+		t.Fatalf("default quickLookExec args = %q, want %q", command.Args, want)
 	}
 }
 

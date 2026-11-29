@@ -42,6 +42,7 @@ columns: [name, creation, modified, rights]
 status: [search, " <> ", quit]
 summary:
   enabled: true
+quicklook: native
 `
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
@@ -50,7 +51,8 @@ summary:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.mode != sortBySize || !got.useCreationTime || !got.reverse || !got.showSummary {
+	if got.mode != sortBySize || !got.useCreationTime || !got.reverse || !got.showSummary ||
+		got.quickLook != quickLookNative {
 		t.Fatalf("loaded config has incorrect scalar settings: %#v", got)
 	}
 	if want := []columnID{columnName, columnCreation, columnModified, columnRights}; !reflect.DeepEqual(got.columns, want) {
@@ -67,6 +69,7 @@ func TestLoadConfigRejectsInvalidSettings(t *testing.T) {
 		content string
 	}{
 		{name: "unknown sort", content: "sort:\n  by: newest\n"},
+		{name: "unknown quicklook mode", content: "quicklook: other\n"},
 		{name: "too few columns", content: "columns: [name, size]\n"},
 		{name: "unknown column", content: "columns: [name, size, modified, magic]\n"},
 		{name: "unknown field", content: "other: true\n"},

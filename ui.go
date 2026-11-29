@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -28,6 +29,7 @@ type model struct {
 	columns         []columnID
 	status          []string
 	showSummary     bool
+	quickLook       quickLookMode
 	columnsDialog   bool
 	loading         bool
 	showHelp        bool
@@ -82,7 +84,8 @@ func newModelWithConfig(dir string, config appConfig) model {
 		dir: absolute, mode: config.mode, reverse: config.reverse,
 		useCreationTime: config.useCreationTime, columns: append([]columnID(nil), config.columns...),
 		status: append([]string{}, config.status...), showSummary: config.showSummary,
-		loading: true, err: initialErr,
+		quickLook: config.quickLook,
+		loading:   true, err: initialErr,
 	}
 }
 
@@ -243,7 +246,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			entries := m.visibleEntries()
 			if supportsQuickLook(runtime.GOOS) && !m.loading && m.err == "" &&
 				m.cursor >= 0 && m.cursor < len(entries) {
-				return m, quickLookCmd(entries[m.cursor].path)
+				return m, quickLookCmd(entries[m.cursor].path, m.quickLook)
 			}
 		case "/":
 			m.searchActive = true
@@ -869,13 +872,31 @@ func supportsQuickLook(goos string) bool {
 	return goos == "darwin"
 }
 
-func quickLookExec(path string) *exec.Cmd {
-	return exec.Command("qlmanage", "-p", path)
+func quickLookExec(path string, mode quickLookMode) (*exec.Cmd, error) {
+	if mode == "" {
+		mode = quickLookQLManage
+	}
+	switch mode {
+	case quickLookQLManage:
+		return exec.Command("qlmanage", "-p", path), nil
+	case quickLookNative:
+		executable, err := os.Executable()
+		if err != nil {
+			return nil, fmt.Errorf("locate lx executable: %w", err)
+		}
+		return exec.Command(executable, quickLookHelperFlag, path), nil
+	default:
+		return nil, fmt.Errorf("unsupported Quick Look mode %q", mode)
+	}
 }
 
-func quickLookCmd(path string) tea.Cmd {
+func quickLookCmd(path string, mode quickLookMode) tea.Cmd {
 	return func() tea.Msg {
-		return quickLookResultMsg{err: quickLookExec(path).Run()}
+		command, err := quickLookExec(path, mode)
+		if err != nil {
+			return quickLookResultMsg{err: err}
+		}
+		return quickLookResultMsg{err: command.Run()}
 	}
 }
 
