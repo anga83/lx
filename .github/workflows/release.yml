@@ -8,7 +8,7 @@ on:
       tag:
         description: Existing version tag to build and release
         required: true
-        default: v1.0.0
+        default: v1.0.1
         type: string
 
 permissions:
@@ -41,7 +41,7 @@ jobs:
             GOARCH="${target#*/}"
             asset="lx_${version}_${GOOS}_${GOARCH}"
             CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" \
-              go build -trimpath -ldflags="-s -w" -o "dist/$asset" .
+              go build -trimpath -ldflags="-s -w -X main.version=$version" -o "dist/$asset" .
             tar -C dist -czf "dist/${asset}.tar.gz" "$asset"
             sha256sum "dist/${asset}.tar.gz" > "dist/${asset}.tar.gz.sha256"
           done

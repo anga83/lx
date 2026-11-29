@@ -188,6 +188,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.load()
 		case "?":
 			m.showHelp = !m.showHelp
+		case "esc", "escape":
+			if m.showHelp {
+				m.showHelp = false
+			}
 		}
 	}
 	return m, nil
@@ -216,7 +220,7 @@ func (m *model) keepCursorVisible() {
 func (m model) listHeight() int {
 	height := m.height - 5
 	if m.showHelp {
-		height -= 2
+		height -= 4
 	}
 	if m.openPrompt {
 		height--
@@ -277,8 +281,10 @@ func (m model) View() string {
 		status = "Error: " + m.entries[m.cursor].err
 	}
 	if m.showHelp {
-		lines = append(lines, fit("↑/↓ or j/k move · click selects · Enter opens/open dir · Backspace parent · q quit", width))
-		lines = append(lines, fit("n name · d date · t type · s size · c creation · m modified · r reverse · Ctrl+R reload", width))
+		lines = append(lines, fit("Help · lx v"+version, width))
+		lines = append(lines, fit("Move ↑/↓ or j/k · Select click · Open Enter · Parent Backspace", width))
+		lines = append(lines, fit("Sort n name · d date · t type · s size · c creation · m modified · r reverse", width))
+		lines = append(lines, fit("Reload Ctrl+R · Close ?/Esc · Quit q", width))
 	}
 	if m.openPrompt {
 		status = fmt.Sprintf("Open %q with default application?  y yes · n no", m.openPromptName)

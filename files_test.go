@@ -181,6 +181,18 @@ func TestViewKeepsColumnsWithinTerminalWidth(t *testing.T) {
 	}
 }
 
+func TestHelpShowsVersionAndClosesWithEscape(t *testing.T) {
+	m := model{width: 80, height: 20, showHelp: true}
+	if !strings.Contains(m.View(), "Help · lx v"+version) {
+		t.Fatal("help view does not show the application version")
+	}
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEscape})
+	if updated.(model).showHelp {
+		t.Fatal("Escape did not close the help view")
+	}
+}
+
 func TestSortKeysChangeSortMode(t *testing.T) {
 	m := model{mode: sortByName, entries: []entry{{name: "a"}, {name: "b"}}}
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
