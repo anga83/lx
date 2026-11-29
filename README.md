@@ -18,10 +18,6 @@
   case-insensitive substring, while glob patterns such as `*.pdf` match
   filenames case-insensitively.
 
-## Requirements
-
-- Go 1.24 or newer
-
 ## Build and run
 
 ```sh
@@ -37,6 +33,33 @@ The current directory is used when no directory argument is provided.
 | `--reverse` | Reverse the selected sort's default direction (overrides `sort.reverse`) |
 | `-v`, `--version` | Print the version and exit |
 | `--help` | Show command-line help |
+
+## Keyboard shortcuts
+
+| Key | Action |
+| --- | --- |
+| `↑` / `↓` | Move the selection; also navigate search results |
+| `j` / `k` | Move down / up when not searching |
+| `Enter` | Open a directory, or ask before opening a file |
+| `Backspace` | Go to the parent directory; while searching, delete the last query character and exit search when empty |
+| `/` | Start a live search in the current directory |
+| `Esc` | Clear and exit search; otherwise close help |
+| `n` / `d` / `t` / `s` | Sort by name / displayed date / type / size |
+| `c` / `m` | Use creation / modification dates |
+| `r` | Reverse the current sort order |
+| `Ctrl+R` | Reload the current directory |
+| `v` | Open temporary column selection |
+| `?` | Toggle help |
+| `q` / `Ctrl+C` | Quit |
+
+During search, printable keys are added to the query instead of triggering
+their usual shortcuts. Search does not require confirmation: results update as
+you type, and `Enter` can be used immediately. Opening a directory ends the
+search. Clicking a row selects it.
+
+Creation dates are shown when the operating system and filesystem provide
+them; otherwise the date cell displays `—`. Unreadable entries are marked and
+their errors are shown in the status line when selected.
 
 ## Configuration
 
@@ -98,29 +121,6 @@ directory and one of its descendants can count the same content more than
 once. Press `v` during a session to temporarily toggle columns; changes to
 columns, sorting, and date source are not saved when quitting.
 
-## Keyboard shortcuts
+## Requirements
 
-| Key | Action |
-| --- | --- |
-| `↑` / `↓` | Move the selection; also navigate search results |
-| `j` / `k` | Move down / up when not searching |
-| `Enter` | Open a directory, or ask before opening a file |
-| `Backspace` | Go to the parent directory; while searching, delete the last query character and exit search when empty |
-| `/` | Start a live search in the current directory |
-| `Esc` | Clear and exit search; otherwise close help |
-| `n` / `d` / `t` / `s` | Sort by name / displayed date / type / size |
-| `c` / `m` | Use creation / modification dates |
-| `r` | Reverse the current sort order |
-| `Ctrl+R` | Reload the current directory |
-| `v` | Open temporary column selection |
-| `?` | Toggle help |
-| `q` / `Ctrl+C` | Quit |
-
-During search, printable keys are added to the query instead of triggering
-their usual shortcuts. Search does not require confirmation: results update as
-you type, and `Enter` can be used immediately. Opening a directory ends the
-search. Clicking a row selects it.
-
-Creation dates are shown when the operating system and filesystem provide
-them; otherwise the date cell displays `—`. Unreadable entries are marked and
-their errors are shown in the status line when selected.
+- Go 1.24 or newer
