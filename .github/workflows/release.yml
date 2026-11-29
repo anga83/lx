@@ -20,10 +20,10 @@ jobs:
     env:
       RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -45,20 +45,20 @@ jobs:
             tar -C dist -czf "dist/${asset}.tar.gz" "$asset"
             sha256sum "dist/${asset}.tar.gz" > "dist/${asset}.tar.gz.sha256"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: linux-assets
           path: dist/*
 
   build-macos:
-    runs-on: macos-14
+    runs-on: macos-26-arm64
     env:
       RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -76,7 +76,7 @@ jobs:
             go build -trimpath -ldflags="-s -w -X main.version=$version" -o "dist/$asset" .
           tar -C dist -czf "dist/${asset}.tar.gz" "$asset"
           shasum -a 256 "dist/${asset}.tar.gz" > "dist/${asset}.tar.gz.sha256"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: macos-assets
           path: dist/*
@@ -87,7 +87,7 @@ jobs:
     env:
       RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8.0.2
         with:
           path: dist
           pattern: "*-assets"
