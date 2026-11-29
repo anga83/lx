@@ -48,6 +48,10 @@
 	return self;
 }
 
+- (BOOL)acceptsFirstResponder {
+	return YES;
+}
+
 - (BOOL)acceptsPreviewPanelControl:(QLPreviewPanel *)panel {
 	return YES;
 }
@@ -109,25 +113,42 @@ const char *lx_quicklook_preview(const char *path) {
 		LXQuickLookController *controller = [[LXQuickLookController alloc] initWithURL:url];
 		QLPreviewPanel *panel = [QLPreviewPanel sharedPreviewPanel];
 		NSResponder *previousResponder = [[panel nextResponder] retain];
+		NSResponder *previousFirstResponder = [[panel firstResponder] retain];
 
 		[panel setNextResponder:controller];
 		[application activateIgnoringOtherApps:YES];
 		[panel makeKeyAndOrderFront:nil];
-		[panel updateController];
-		if (panel.currentController != controller) {
+		if (![panel makeFirstResponder:controller]) {
 			[panel orderOut:nil];
 			[panel setNextResponder:previousResponder];
 			[previousResponder release];
+			[previousFirstResponder release];
+			[controller release];
+			return "Could not set the Quick Look panel's first responder";
+		}
+		[panel updateController];
+		if (panel.currentController != controller) {
+			[panel orderOut:nil];
+			if (previousFirstResponder != nil) {
+				[panel makeFirstResponder:previousFirstResponder];
+			}
+			[panel setNextResponder:previousResponder];
+			[previousResponder release];
+			[previousFirstResponder release];
 			[controller release];
 			return "Could not take control of the Quick Look panel";
 		}
 		[application runModalForWindow:panel];
 
 		[panel orderOut:nil];
+		if (previousFirstResponder != nil) {
+			[panel makeFirstResponder:previousFirstResponder];
+		}
 		[panel setNextResponder:previousResponder];
 		[panel setDelegate:nil];
 		[panel setDataSource:nil];
 		[previousResponder release];
+		[previousFirstResponder release];
 		[controller release];
 		return NULL;
 	}
