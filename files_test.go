@@ -95,6 +95,41 @@ func TestLoadEntriesIncludesDotfilesAndRecursiveDirectorySize(t *testing.T) {
 	}
 }
 
+func TestFilterEntriesUsesSubstringAndCaseInsensitiveGlobs(t *testing.T) {
+	entries := []entry{
+		{name: "Report.PDF", size: 12},
+		{name: "notes-pdf.txt", size: 34},
+		{name: "image.png", size: 56},
+	}
+
+	tests := []struct {
+		name  string
+		query string
+		want  []string
+	}{
+		{name: "plain substring", query: "pdf", want: []string{"Report.PDF", "notes-pdf.txt"}},
+		{name: "glob extension", query: "*.pdf", want: []string{"Report.PDF"}},
+		{name: "glob question mark", query: "image.???", want: []string{"image.png"}},
+		{name: "malformed glob", query: "[", want: nil},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := filterEntries(entries, test.query)
+			names := make([]string, len(got))
+			for i, item := range got {
+				names[i] = item.name
+			}
+			if strings.Join(names, ",") != strings.Join(test.want, ",") {
+				t.Fatalf("filterEntries(%q) = %v, want %v", test.query, names, test.want)
+			}
+		})
+	}
+
+	if entries[0].size != 12 || len(entries) != 3 {
+		t.Fatal("filtering changed the source entries")
+	}
+}
+
 func TestSortEntriesModesAndReverse(t *testing.T) {
 	base := time.Date(2025, time.January, 1, 0, 0, 0, 0, time.UTC)
 	tests := []struct {
@@ -210,6 +245,96 @@ func TestSortKeysChangeSortMode(t *testing.T) {
 	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'m'}})
 	if updated.(model).useCreationTime {
 		t.Fatal("modified date selection did not turn on")
+	}
+}
+
+func TestSearchFiltersLiveAndKeepsNavigationKeysAvailable(t *testing.T) {
+	m := model{
+		entries: []entry{
+			{name: "quiet.txt", size: 100},
+			{name: "Report.PDF", size: 200},
+			{name: "notes-pdf.txt", size: 300},
+		},
+		mode: sortByName,
+	}
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	m = updated.(model)
+	if !m.searchActive {
+		t.Fatal("slash did not start search")
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("PDF")})
+	m = updated.(model)
+	if m.searchQuery != "PDF" || len(m.visibleEntries()) != 2 {
+		t.Fatalf("search result = query %q with %d entries, want PDF and 2 entries", m.searchQuery, len(m.visibleEntries()))
+	}
+	if m.entries[0].size != 100 || m.entries[1].size != 200 || m.entries[2].size != 300 {
+		t.Fatal("search modified the cached source entries")
+	}
+
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = updated.(model)
+	if m.cursor != 1 {
+		t.Fatalf("down arrow selected row %d, want 1", m.cursor)
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = updated.(model)
+	if m.cursor != 1 {
+		t.Fatalf("down arrow moved beyond filtered results to row %d", m.cursor)
+	}
+
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+	m = updated.(model)
+	if m.searchQuery != "PD" || len(m.visibleEntries()) != 2 {
+		t.Fatalf("backspace result = query %q with %d entries, want PD and 2 entries", m.searchQuery, len(m.visibleEntries()))
+	}
+
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
+	m = updated.(model)
+	if m.searchQuery != "PDq" || !m.searchActive {
+		t.Fatalf("q shortcut was not treated as search input: query %q, active %t", m.searchQuery, m.searchActive)
+	}
+}
+
+func TestSearchBackspaceAndEscapeEndSearch(t *testing.T) {
+	m := model{entries: []entry{{name: "file.pdf"}}}
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	m = updated.(model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("pdf")})
+	m = updated.(model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+	m = updated.(model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+	m = updated.(model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+	m = updated.(model)
+	if m.searchActive || m.searchQuery != "" || len(m.visibleEntries()) != 1 {
+		t.Fatal("removing the final query character did not restore the unfiltered list")
+	}
+
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	m = updated.(model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("pdf")})
+	m = updated.(model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEscape})
+	m = updated.(model)
+	if m.searchActive || m.searchQuery != "" || len(m.visibleEntries()) != 1 {
+		t.Fatal("Escape did not clear and end search")
+	}
+}
+
+func TestOpeningFilteredDirectoryEndsSearch(t *testing.T) {
+	m := model{
+		dir:     "/tmp",
+		entries: []entry{{name: "folder", path: "/tmp/folder", isDir: true}},
+	}
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	m = updated.(model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("fold")})
+	m = updated.(model)
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(model)
+	if cmd == nil || m.dir != "/tmp/folder" || m.searchActive || m.searchQuery != "" {
+		t.Fatalf("opening filtered directory left wrong state: dir=%q active=%t query=%q", m.dir, m.searchActive, m.searchQuery)
 	}
 }
 

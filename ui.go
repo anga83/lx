@@ -15,6 +15,9 @@ import (
 type model struct {
 	dir             string
 	entries         []entry
+	filteredEntries []entry
+	searchQuery     string
+	searchActive    bool
 	cursor          int
 	offset          int
 	width           int
@@ -89,10 +92,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.err = msg.err.Error()
 			m.entries = nil
+			m.filteredEntries = nil
 			m.cursor, m.offset = 0, 0
 			return m, nil
 		}
 		m.entries = msg.entries
+		m.filteredEntries = nil
 		m.cursor, m.offset = 0, 0
 		sortEntriesWithDateSource(m.entries, m.mode, m.reverse, m.useCreationTime)
 		return m, nil
@@ -105,7 +110,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			row := msg.Y - 3
 			if row >= 0 && row < m.listHeight() {
 				index := m.offset + row
-				if index < len(m.entries) {
+				if index < len(m.visibleEntries()) {
 					m.cursor = index
 				}
 			}
@@ -128,6 +133,38 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
+		if m.searchActive {
+			switch msg.String() {
+			case "esc", "escape":
+				m.searchActive = false
+				m.searchQuery = ""
+				m.filteredEntries = nil
+				m.cursor, m.offset = 0, 0
+				return m, nil
+			case "backspace":
+				query := []rune(m.searchQuery)
+				if len(query) > 0 {
+					query = query[:len(query)-1]
+				}
+				m.searchQuery = string(query)
+				if m.searchQuery == "" {
+					m.searchActive = false
+					m.filteredEntries = nil
+				} else {
+					m.filteredEntries = filterEntries(m.entries, m.searchQuery)
+				}
+				m.cursor, m.offset = 0, 0
+				return m, nil
+			}
+			if msg.Type == tea.KeyRunes && len(msg.Runes) > 0 {
+				m.setSearchQuery(m.searchQuery + string(msg.Runes))
+				return m, nil
+			}
+			if msg.String() == " " {
+				m.setSearchQuery(m.searchQuery + " ")
+				return m, nil
+			}
+		}
 		switch msg.String() {
 		case "ctrl+c", "q":
 			return m, tea.Quit
@@ -137,21 +174,25 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.keepCursorVisible()
 		case "down", "j":
-			if m.cursor < len(m.entries)-1 {
+			if m.cursor < len(m.visibleEntries())-1 {
 				m.cursor++
 			}
 			m.keepCursorVisible()
 		case "enter":
-			if m.cursor < len(m.entries) && m.entries[m.cursor].isDir {
-				m.dir = m.entries[m.cursor].path
+			entries := m.visibleEntries()
+			if m.cursor < len(entries) && entries[m.cursor].isDir {
+				m.dir = entries[m.cursor].path
 				m.loading = true
 				m.err = ""
+				m.searchActive = false
+				m.searchQuery = ""
+				m.filteredEntries = nil
 				return m, m.load()
 			}
-			if m.cursor < len(m.entries) && !m.entries[m.cursor].isDir {
+			if m.cursor < len(entries) && !entries[m.cursor].isDir {
 				m.openPrompt = true
-				m.openPromptPath = m.entries[m.cursor].path
-				m.openPromptName = m.entries[m.cursor].name
+				m.openPromptPath = entries[m.cursor].path
+				m.openPromptName = entries[m.cursor].name
 			}
 		case "backspace":
 			parent := filepath.Dir(m.dir)
@@ -161,6 +202,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.err = ""
 				return m, m.load()
 			}
+		case "/":
+			m.searchActive = true
+			m.searchQuery = ""
+			m.filteredEntries = nil
+			m.cursor, m.offset = 0, 0
 		case "n":
 			m.setSort(sortByName)
 		case "d":
@@ -197,6 +243,19 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m *model) setSearchQuery(query string) {
+	m.searchQuery = query
+	m.filteredEntries = filterEntries(m.entries, query)
+	m.cursor, m.offset = 0, 0
+}
+
+func (m model) visibleEntries() []entry {
+	if m.searchQuery == "" {
+		return m.entries
+	}
+	return m.filteredEntries
+}
+
 func (m *model) setSort(mode sortMode) {
 	m.mode = mode
 	m.reverse = false
@@ -220,7 +279,7 @@ func (m *model) keepCursorVisible() {
 func (m model) listHeight() int {
 	height := m.height - 5
 	if m.showHelp {
-		height -= 4
+		height -= 5
 	}
 	if m.openPrompt {
 		height--
@@ -238,6 +297,7 @@ func (m model) View() string {
 	}
 	title := fmt.Sprintf("lx  %s  [%s%s]", m.dir, m.sortLabel(), reverseLabel(m.reverse))
 	lines := []string{fit(title, width), ""}
+	entries := m.visibleEntries()
 	nameWidth, sizeWidth, dateWidth, gap := m.columns(width)
 	header := padRight("NAME", nameWidth) + strings.Repeat(" ", gap) +
 		padLeft("SIZE", sizeWidth) + strings.Repeat(" ", gap) + padRight(m.dateLabel(), dateWidth)
@@ -248,41 +308,53 @@ func (m model) View() string {
 	} else if m.err != "" {
 		lines = append(lines, "Error: "+fit(m.err, max(1, width-7)))
 	} else {
-		start := min(m.offset, len(m.entries))
-		end := min(len(m.entries), start+m.listHeight())
-		dateFormat := dateFormatForWidth(dateWidth)
-		for i := start; i < end; i++ {
-			item := m.entries[i]
-			nameCell := renderFilename(item.name, item.isDir, nameWidth)
-			if i == m.cursor {
-				nameCell = renderFilenameWithMarkerStyle(item.name, item.isDir, nameWidth, false)
+		if m.searchQuery != "" && len(entries) == 0 {
+			lines = append(lines, "No matches")
+		} else {
+			start := min(m.offset, len(entries))
+			end := min(len(entries), start+m.listHeight())
+			dateFormat := dateFormatForWidth(dateWidth)
+			for i := start; i < end; i++ {
+				item := entries[i]
+				nameCell := renderFilename(item.name, item.isDir, nameWidth)
+				if i == m.cursor {
+					nameCell = renderFilenameWithMarkerStyle(item.name, item.isDir, nameWidth, false)
+				}
+				size := formatSize(item.size)
+				if item.err != "" {
+					size = "ERR"
+				}
+				date := "—"
+				if itemDate, available := entryDate(item, m.useCreationTime); available {
+					date = itemDate.Format(dateFormat)
+				}
+				row := nameCell + strings.Repeat(" ", gap) +
+					padLeft(fit(size, sizeWidth), sizeWidth) + strings.Repeat(" ", gap) +
+					padRight(fit(date, dateWidth), dateWidth)
+				if i == m.cursor {
+					row = selectedStyle.Render(row)
+				}
+				lines = append(lines, row)
 			}
-			size := formatSize(item.size)
-			if item.err != "" {
-				size = "ERR"
-			}
-			date := "—"
-			if itemDate, available := entryDate(item, m.useCreationTime); available {
-				date = itemDate.Format(dateFormat)
-			}
-			row := nameCell + strings.Repeat(" ", gap) +
-				padLeft(fit(size, sizeWidth), sizeWidth) + strings.Repeat(" ", gap) +
-				padRight(fit(date, dateWidth), dateWidth)
-			if i == m.cursor {
-				row = selectedStyle.Render(row)
-			}
-			lines = append(lines, row)
 		}
 	}
 
 	lines = append(lines, "")
 	status := m.footer(width)
-	if m.cursor < len(m.entries) && m.entries[m.cursor].err != "" {
-		status = "Error: " + m.entries[m.cursor].err
+	if m.searchActive {
+		if m.searchQuery == "" {
+			status = "Search: type to filter · Backspace or Esc to cancel"
+		} else {
+			status = "Search: " + m.searchQuery + " · ↑/↓ navigate · Backspace edit · Esc clear"
+		}
+	}
+	if entries := m.visibleEntries(); m.cursor < len(entries) && entries[m.cursor].err != "" {
+		status = "Error: " + entries[m.cursor].err
 	}
 	if m.showHelp {
 		lines = append(lines, fit("Help · lx v"+version, width))
 		lines = append(lines, fit("Move ↑/↓ or j/k · Select click · Open Enter · Parent Backspace", width))
+		lines = append(lines, fit("Search / type · Backspace edit · Esc clear · arrows navigate", width))
 		lines = append(lines, fit("Sort n name · d date · t type · s size · c creation · m modified · r reverse", width))
 		lines = append(lines, fit("Reload Ctrl+R · Close ?/Esc · Quit q", width))
 	}
@@ -397,13 +469,13 @@ func (m model) sortLabel() string {
 func (m model) footer(width int) string {
 	switch {
 	case width >= 100:
-		return "Sort: n name · d date · t type · s size · c created · m modified · r reverse | Enter open · Backspace parent · ? help · q quit"
+		return "/ search · Sort: n name · d date · t type · s size · c created · m modified · r reverse | Enter open · Backspace parent · ? help · q quit"
 	case width >= 58:
-		return "Sort: n/d/t/s · c/m date source · r reverse | Enter open · Backspace parent · ? help"
+		return "/ search · Sort: n/d/t/s · c/m date · r reverse | Enter open · Backspace parent · ? help"
 	case width >= 38:
-		return "Sort: n/d/t/s/r · c/m date | Enter open · Backspace parent · ? help"
+		return "/ search · Sort n/d/t/s/r · c/m date | Enter open · Backspace parent · ?"
 	default:
-		return "Sort n/d/t/s/r · c/m date | Enter open · Backspace parent · ?"
+		return "/ search · Sort n/d/t/s/r · c/m date | Enter open · Backspace parent"
 	}
 }
 

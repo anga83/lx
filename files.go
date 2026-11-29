@@ -42,6 +42,25 @@ func parseSortMode(value string) (sortMode, bool) {
 	}
 }
 
+func filterEntries(entries []entry, query string) []entry {
+	filtered := make([]entry, 0, len(entries))
+	lowerQuery := strings.ToLower(query)
+	useGlob := strings.ContainsAny(query, "*?[")
+	for _, item := range entries {
+		name := strings.ToLower(item.name)
+		if useGlob {
+			matched, err := filepath.Match(lowerQuery, name)
+			if err != nil || !matched {
+				continue
+			}
+		} else if !strings.Contains(name, lowerQuery) {
+			continue
+		}
+		filtered = append(filtered, item)
+	}
+	return filtered
+}
+
 func loadEntries(dir string) ([]entry, error) {
 	items, err := os.ReadDir(dir)
 	if err != nil {

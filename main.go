@@ -8,7 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-var version = "1.0.1"
+var version = "1.1.0"
 
 func main() {
 	sortFlag := flag.String("sort", "name", "initial sort: name, modified, type, or size")
