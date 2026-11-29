@@ -48,6 +48,10 @@ type openResultMsg struct {
 	err error
 }
 
+type quickLookResultMsg struct {
+	err error
+}
+
 var (
 	mutedStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
 	directoryStyle = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{
@@ -121,6 +125,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case openResultMsg:
 		if msg.err != nil {
 			m.err = "Could not open file: " + msg.err.Error()
+		}
+	case quickLookResultMsg:
+		if msg.err != nil {
+			m.err = "Could not preview with Quick Look: " + msg.err.Error()
 		}
 	case tea.MouseMsg:
 		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft && !m.loading && m.err == "" {
@@ -230,6 +238,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.loading = true
 				m.err = ""
 				return m, m.load()
+			}
+		case " ":
+			entries := m.visibleEntries()
+			if supportsQuickLook(runtime.GOOS) && !m.loading && m.err == "" &&
+				m.cursor >= 0 && m.cursor < len(entries) {
+				return m, quickLookCmd(entries[m.cursor].path)
 			}
 		case "/":
 			m.searchActive = true
@@ -848,6 +862,20 @@ func openFileCmd(path string) tea.Cmd {
 			command = exec.Command("xdg-open", path)
 		}
 		return openResultMsg{err: command.Start()}
+	}
+}
+
+func supportsQuickLook(goos string) bool {
+	return goos == "darwin"
+}
+
+func quickLookExec(path string) *exec.Cmd {
+	return exec.Command("qlmanage", "-p", path)
+}
+
+func quickLookCmd(path string) tea.Cmd {
+	return func() tea.Msg {
+		return quickLookResultMsg{err: quickLookExec(path).Run()}
 	}
 }
 
