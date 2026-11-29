@@ -15,7 +15,7 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  build-linux:
     runs-on: ubuntu-latest
     env:
       RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
@@ -36,7 +36,7 @@ jobs:
 
           version="${RELEASE_TAG#v}"
           mkdir -p dist
-          for target in darwin/arm64 linux/amd64 linux/arm64; do
+          for target in linux/amd64 linux/arm64; do
             GOOS="${target%/*}"
             GOARCH="${target#*/}"
             asset="lx_${version}_${GOOS}_${GOARCH}"
@@ -45,6 +45,53 @@ jobs:
             tar -C dist -czf "dist/${asset}.tar.gz" "$asset"
             sha256sum "dist/${asset}.tar.gz" > "dist/${asset}.tar.gz.sha256"
           done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-assets
+          path: dist/*
+
+  build-macos:
+    runs-on: macos-14
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build macOS release archive
+        run: |
+          case "$RELEASE_TAG" in
+            v*) ;;
+            *) echo "Tag must start with v: $RELEASE_TAG" >&2; exit 1 ;;
+          esac
+
+          version="${RELEASE_TAG#v}"
+          mkdir -p dist
+          asset="lx_${version}_darwin_arm64"
+          CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 \
+            go build -trimpath -ldflags="-s -w -X main.version=$version" -o "dist/$asset" .
+          tar -C dist -czf "dist/${asset}.tar.gz" "$asset"
+          shasum -a 256 "dist/${asset}.tar.gz" > "dist/${asset}.tar.gz.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-assets
+          path: dist/*
+
+  release:
+    needs: [build-linux, build-macos]
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: "*-assets"
+          merge-multiple: true
       - name: Create GitHub Release and upload assets
         env:
           GH_TOKEN: ${{ github.token }}
