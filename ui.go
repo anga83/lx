@@ -265,6 +265,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.showHelp = !m.showHelp
 		case "v":
 			m.columnsDialog = true
+		case "u":
+			m.showSummary = !m.showSummary
+			m.keepCursorVisible()
 		case "esc", "escape":
 			if m.showHelp {
 				m.showHelp = false
@@ -322,7 +325,7 @@ func (m *model) keepCursorVisible() {
 func (m model) listHeight() int {
 	height := m.height - 5
 	if m.showHelp {
-		height -= 5
+		height -= 6
 	}
 	if m.showSummary {
 		height--
@@ -392,7 +395,8 @@ func (m model) View() string {
 		lines = append(lines, fit("Move ↑/↓ or j/k · Select click · Open Enter · Parent Backspace", width))
 		lines = append(lines, fit("Search / type · Backspace edit · Esc clear · arrows navigate", width))
 		lines = append(lines, fit("Sort n name · d date · t type · s size · c creation · m modified · r reverse", width))
-		lines = append(lines, fit("Columns v · Reload Ctrl+R · Close ?/Esc · Quit q", width))
+		lines = append(lines, fit("Columns v · Reload Ctrl+R · Summary u", width))
+		lines = append(lines, fit("Close ?/Esc · Quit q", width))
 	}
 	if m.columnsDialog {
 		lines = append(lines, fit("Columns · toggle 1-7 · Enter/Esc done (minimum 3)", width))
@@ -787,6 +791,18 @@ func statusItemLabel(item string, width int) string {
 			return "q quit"
 		}
 		return "q"
+	case "columns":
+		return "Columns v"
+	case "reload":
+		if width >= 38 {
+			return "Reload Ctrl+R"
+		}
+		return "Ctrl+R"
+	case "summary":
+		if width >= 38 {
+			return "Summary u"
+		}
+		return "u"
 	default:
 		return item
 	}

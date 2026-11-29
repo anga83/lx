@@ -233,6 +233,36 @@ func TestConfigurableStatusAndSummaryUseVisibleEntries(t *testing.T) {
 	}
 }
 
+func TestStatusCanExposeColumnsReloadAndSummaryActions(t *testing.T) {
+	m := model{status: []string{"columns", " | ", "reload", " | ", "summary"}}
+	if got, want := m.footer(100), "Columns v | Reload Ctrl+R | Summary u"; got != want {
+		t.Fatalf("footer = %q, want %q", got, want)
+	}
+}
+
+func TestSummaryHotkeyTemporarilyTogglesVisibility(t *testing.T) {
+	m := model{showSummary: false}
+	updated, _ := m.Update(keyRunes('u'))
+	m = updated.(model)
+	if !m.showSummary {
+		t.Fatal("u did not enable the summary")
+	}
+	updated, _ = m.Update(keyRunes('u'))
+	if updated.(model).showSummary {
+		t.Fatal("second u did not hide the summary")
+	}
+}
+
+func TestHelpListsTemporarySummaryToggle(t *testing.T) {
+	m := model{width: 80, height: 24, showHelp: true}
+	view := m.View()
+	for _, action := range []string{"Columns v", "Reload Ctrl+R", "Summary u"} {
+		if !strings.Contains(view, action) {
+			t.Errorf("help view does not show %q", action)
+		}
+	}
+}
+
 func TestDefaultFooterPreservesResponsiveLegacyText(t *testing.T) {
 	m := model{status: defaultConfig().status}
 	tests := []struct {

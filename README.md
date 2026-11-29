@@ -49,6 +49,7 @@ The current directory is used when no directory argument is provided.
 | `r` | Reverse the current sort order |
 | `Ctrl+R` | Reload the current directory |
 | `v` | Open temporary column selection |
+| `u` | Temporarily toggle the summary line |
 | `?` | Toggle help |
 | `q` / `Ctrl+C` | Quit |
 
@@ -69,16 +70,23 @@ below. Invalid YAML or unsupported values are reported before the TUI starts.
 Explicit `--sort` and `--reverse` flags override their matching config values.
 
 ```yaml
+# sort.by: name, modified, type, or size; sort.date: modified or creation.
+# sort.reverse is a boolean and defaults to false.
 sort:
-  by: name          # name, modified, type, or size
-  date: modified    # modified or creation; used by date sorting
+  by: name
+  date: modified
   reverse: false
 
+# Ordered columns; use at least 3 distinct values from:
+# name, size, modified, creation, type, rights, owner.
 columns:
   - name
   - size
   - modified
 
+# Ordered status actions and literal text/separators. Available actions:
+# search, sort, date, reverse, open, parent, help, quit,
+# columns, reload, summary.
 status:
   - search
   - " · "
@@ -96,6 +104,7 @@ status:
   - " · "
   - quit
 
+# Set enabled to true to show counts and total size; defaults to false.
 summary:
   enabled: false
 ```
@@ -109,17 +118,18 @@ the file mode (and `@` for extended attributes on macOS); `owner` shows the
 account name when available.
 
 The `status` list is also ordered. Its special entries are `search`, `sort`,
-`date`, `reverse`, `open`, `parent`, `help`, and `quit`; any other string is
-rendered literally, so custom separators and text can be inserted. This
-changes the status-line display only, not the actual keyboard shortcuts. Set
-`status: []` to hide the default status text.
+`date`, `reverse`, `open`, `parent`, `help`, `quit`, `columns`, `reload`, and
+`summary`; any other string is rendered literally, so custom separators and
+text can be inserted. This changes the status-line display only, not the
+actual keyboard shortcuts. The default status line does not include `columns`,
+`reload`, or `summary`. Set `status: []` to hide the default status text.
 
 When `summary.enabled` is `true`, `lx` shows direct directory/file counts and
 the total size above the status line. With a search active, the summary covers
-only the matching entries. Directory sizes are recursive, so summing a
-directory and one of its descendants can count the same content more than
-once. Press `v` during a session to temporarily toggle columns; changes to
-columns, sorting, and date source are not saved when quitting.
+only the matching entries. Directory sizes are recursive; the summary adds
+the sizes of the visible entries. Press `u` during a session to temporarily
+toggle the summary; changes to the summary, columns, sorting, and date source
+are not saved when quitting.
 
 ## Requirements
 
