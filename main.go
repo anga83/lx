@@ -8,11 +8,11 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-var version = "1.1.0"
+var version = "1.2.0"
 
 func main() {
-	sortFlag := flag.String("sort", "name", "initial sort: name, modified, type, or size")
-	reverseFlag := flag.Bool("reverse", false, "reverse the selected sort's default direction")
+	sortFlag := flag.String("sort", "", "initial sort: name, modified, type, or size (overrides config)")
+	reverseFlag := flag.Bool("reverse", false, "reverse the selected sort's default direction (overrides config)")
 	showVersion := false
 	flag.BoolVar(&showVersion, "v", false, "")
 	flag.BoolVar(&showVersion, "version", false, "")
@@ -20,8 +20,8 @@ func main() {
 		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [flags] [directory]\n\n", os.Args[0])
 		fmt.Fprintln(flag.CommandLine.Output(), "Options:")
 		fmt.Fprintln(flag.CommandLine.Output(), "  -v, --version      Print version and exit")
-		fmt.Fprintln(flag.CommandLine.Output(), "  --sort <mode>      Initial sort: name, modified, type, or size (default: name)")
-		fmt.Fprintln(flag.CommandLine.Output(), "  --reverse          Reverse the selected sort's default direction")
+		fmt.Fprintln(flag.CommandLine.Output(), "  --sort <mode>      Initial sort: name, modified, type, or size (overrides config)")
+		fmt.Fprintln(flag.CommandLine.Output(), "  --reverse          Reverse the selected sort's default direction (overrides config)")
 		fmt.Fprintln(flag.CommandLine.Output(), "  -h, --help         Show command-line help")
 	}
 	flag.Parse()
@@ -31,11 +31,6 @@ func main() {
 		return
 	}
 
-	mode, ok := parseSortMode(*sortFlag)
-	if !ok {
-		fmt.Fprintf(os.Stderr, "invalid sort mode %q (choose name, modified, type, or size)\n", *sortFlag)
-		os.Exit(2)
-	}
 	if flag.NArg() > 1 {
 		flag.Usage()
 		os.Exit(2)
@@ -46,9 +41,43 @@ func main() {
 		dir = flag.Arg(0)
 	}
 
-	program := tea.NewProgram(newModel(dir, mode, *reverseFlag), tea.WithAltScreen(), tea.WithMouseCellMotion())
+	config, err := loadConfig()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "lx: %v\n", err)
+		os.Exit(1)
+	}
+	sortSet, reverseSet := false, false
+	flag.Visit(func(visited *flag.Flag) {
+		switch visited.Name {
+		case "sort":
+			sortSet = true
+		case "reverse":
+			reverseSet = true
+		}
+	})
+	config, err = applyCLIOverrides(config, *sortFlag, sortSet, *reverseFlag, reverseSet)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "lx: %v\n", err)
+		os.Exit(2)
+	}
+
+	program := tea.NewProgram(newModelWithConfig(dir, config), tea.WithAltScreen(), tea.WithMouseCellMotion())
 	if _, err := program.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "lx: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+func applyCLIOverrides(config appConfig, sortValue string, sortSet, reverseValue, reverseSet bool) (appConfig, error) {
+	if sortSet {
+		mode, ok := parseSortMode(sortValue)
+		if !ok {
+			return appConfig{}, fmt.Errorf("invalid sort mode %q (choose name, modified, type, or size)", sortValue)
+		}
+		config.mode = mode
+	}
+	if reverseSet {
+		config.reverse = reverseValue
+	}
+	return config, nil
 }

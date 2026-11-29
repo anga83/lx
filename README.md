@@ -1,6 +1,6 @@
 # lx
 
-`lx` is an interactive, three-column file browser for the terminal.
+`lx` is an interactive file browser for the terminal.
 
 ![Screenshot](./boron.png)
 
@@ -8,6 +8,7 @@
 
 - Shows hidden files and directories by default.
 - Displays recursive directory sizes without following symlinks.
+- Displays an ordered, configurable set of file metadata columns.
 - Sorts by name, modified or creation date, extension, and size; supports
   reversing the sort order.
 - Shows file dates when available and reports errors for unreadable entries.
@@ -19,7 +20,7 @@
 
 ## Requirements
 
-- Go 1.23 or newer
+- Go 1.24 or newer
 
 ## Build and run
 
@@ -32,10 +33,70 @@ The current directory is used when no directory argument is provided.
 
 | Flag | Description |
 | --- | --- |
-| `--sort <mode>` | Initial sort: `name`, `modified`, `type`, or `size` (default: `name`) |
-| `--reverse` | Reverse the selected sort's default direction |
+| `--sort <mode>` | Initial sort: `name`, `modified`, `type`, or `size` (overrides `sort.by`) |
+| `--reverse` | Reverse the selected sort's default direction (overrides `sort.reverse`) |
 | `-v`, `--version` | Print the version and exit |
 | `--help` | Show command-line help |
+
+## Configuration
+
+On macOS and Linux, `lx` reads `~/.config/lx/config.yml` if it exists. Create
+the directory and file yourself; omitted settings use the defaults shown
+below. Invalid YAML or unsupported values are reported before the TUI starts.
+Explicit `--sort` and `--reverse` flags override their matching config values.
+
+```yaml
+sort:
+  by: name          # name, modified, type, or size
+  date: modified    # modified or creation; used by date sorting
+  reverse: false
+
+columns:
+  - name
+  - size
+  - modified
+
+status:
+  - search
+  - " · "
+  - sort
+  - " · "
+  - date
+  - " · "
+  - reverse
+  - " | "
+  - open
+  - " · "
+  - parent
+  - " · "
+  - help
+  - " · "
+  - quit
+
+summary:
+  enabled: false
+```
+
+The available columns are `name`, `size`, `modified`, `creation`, `type`,
+`rights`, and `owner`. The list order is the display order and must contain at
+least three distinct columns. Additional columns are shown when the terminal
+is wide enough; the first three remain visible at narrower widths. `type`
+shows `DIR` for directories and a file's extension otherwise. `rights` shows
+the file mode (and `@` for extended attributes on macOS); `owner` shows the
+account name when available.
+
+The `status` list is also ordered. Its special entries are `search`, `sort`,
+`date`, `reverse`, `open`, `parent`, `help`, and `quit`; any other string is
+rendered literally, so custom separators and text can be inserted. This
+changes the status-line display only, not the actual keyboard shortcuts. Set
+`status: []` to hide the default status text.
+
+When `summary.enabled` is `true`, `lx` shows direct directory/file counts and
+the total size above the status line. With a search active, the summary covers
+only the matching entries. Directory sizes are recursive, so summing a
+directory and one of its descendants can count the same content more than
+once. Press `v` during a session to temporarily toggle columns; changes to
+columns, sorting, and date source are not saved when quitting.
 
 ## Keyboard shortcuts
 
@@ -51,6 +112,7 @@ The current directory is used when no directory argument is provided.
 | `c` / `m` | Use creation / modification dates |
 | `r` | Reverse the current sort order |
 | `Ctrl+R` | Reload the current directory |
+| `v` | Open temporary column selection |
 | `?` | Toggle help |
 | `q` / `Ctrl+C` | Quit |
 

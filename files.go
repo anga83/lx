@@ -29,6 +29,8 @@ type entry struct {
 	hasCreationTime bool
 	isDir           bool
 	isParent        bool
+	rights          string
+	owner           string
 	err             string
 }
 
@@ -71,7 +73,16 @@ func loadEntries(dir string) ([]entry, error) {
 	absoluteDir, absErr := filepath.Abs(dir)
 	parent := filepath.Dir(absoluteDir)
 	if absErr == nil && parent != absoluteDir {
-		entries = append(entries, entry{name: "..", path: parent, isDir: true, isParent: true})
+		parentEntry := entry{name: "..", path: parent, isDir: true, isParent: true}
+		if info, infoErr := os.Stat(parent); infoErr == nil {
+			parentEntry.modTime = info.ModTime()
+			parentEntry.creationTime, parentEntry.hasCreationTime = fileCreationTime(parent)
+			parentEntry.rights = fileRights(parent, info.Mode())
+			parentEntry.owner = fileOwner(info)
+		} else {
+			parentEntry.err = infoErr.Error()
+		}
+		entries = append(entries, parentEntry)
 	}
 
 	for _, item := range items {
@@ -87,6 +98,8 @@ func loadEntries(dir string) ([]entry, error) {
 		current.modTime = info.ModTime()
 		current.creationTime, current.hasCreationTime = fileCreationTime(path)
 		current.isDir = info.IsDir()
+		current.rights = fileRights(path, info.Mode())
+		current.owner = fileOwner(info)
 		if current.isDir {
 			current.size, infoErr = directorySize(path)
 		} else {

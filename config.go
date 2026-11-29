@@ -1,0 +1,149 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+type columnID string
+
+const (
+	columnName     columnID = "name"
+	columnSize     columnID = "size"
+	columnModified columnID = "modified"
+	columnCreation columnID = "creation"
+	columnType     columnID = "type"
+	columnRights   columnID = "rights"
+	columnOwner    columnID = "owner"
+)
+
+var availableColumns = []columnID{
+	columnName, columnSize, columnModified, columnCreation, columnType, columnRights, columnOwner,
+}
+
+type appConfig struct {
+	mode            sortMode
+	useCreationTime bool
+	reverse         bool
+	columns         []columnID
+	status          []string
+	showSummary     bool
+}
+
+type configFile struct {
+	Sort struct {
+		By      *string `yaml:"by"`
+		Date    *string `yaml:"date"`
+		Reverse *bool   `yaml:"reverse"`
+	} `yaml:"sort"`
+	Columns []string `yaml:"columns"`
+	Status  []string `yaml:"status"`
+	Summary struct {
+		Enabled *bool `yaml:"enabled"`
+	} `yaml:"summary"`
+}
+
+func defaultConfig() appConfig {
+	return appConfig{
+		mode:    sortByName,
+		columns: []columnID{columnName, columnSize, columnModified},
+		status: []string{
+			"search", " · ", "sort", " · ", "date", " · ", "reverse", " | ",
+			"open", " · ", "parent", " · ", "help", " · ", "quit",
+		},
+	}
+}
+
+func configPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("find home directory: %w", err)
+	}
+	return filepath.Join(home, ".config", "lx", "config.yml"), nil
+}
+
+func loadConfig() (appConfig, error) {
+	path, err := configPath()
+	if err != nil {
+		return appConfig{}, err
+	}
+	return loadConfigFile(path)
+}
+
+func loadConfigFile(path string) (appConfig, error) {
+	config := defaultConfig()
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return config, nil
+	}
+	if err != nil {
+		return appConfig{}, fmt.Errorf("read config %s: %w", path, err)
+	}
+	var raw configFile
+	decoder := yaml.NewDecoder(strings.NewReader(string(data)))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(&raw); err != nil {
+		return appConfig{}, fmt.Errorf("parse config %s: %w", path, err)
+	}
+
+	if raw.Sort.By != nil {
+		mode, ok := parseSortMode(*raw.Sort.By)
+		if !ok {
+			return appConfig{}, fmt.Errorf("config %s: sort.by must be name, modified, type, or size", path)
+		}
+		config.mode = mode
+	}
+	if raw.Sort.Date != nil {
+		switch strings.ToLower(*raw.Sort.Date) {
+		case "modified":
+			config.useCreationTime = false
+		case "creation":
+			config.useCreationTime = true
+		default:
+			return appConfig{}, fmt.Errorf("config %s: sort.date must be modified or creation", path)
+		}
+	}
+	if raw.Sort.Reverse != nil {
+		config.reverse = *raw.Sort.Reverse
+	}
+	if raw.Columns != nil {
+		if len(raw.Columns) < 3 {
+			return appConfig{}, fmt.Errorf("config %s: columns must contain at least three columns", path)
+		}
+		config.columns = make([]columnID, 0, len(raw.Columns))
+		seen := make(map[columnID]bool, len(raw.Columns))
+		for _, value := range raw.Columns {
+			id := columnID(strings.ToLower(value))
+			if !isColumn(id) {
+				return appConfig{}, fmt.Errorf("config %s: unknown column %q", path, value)
+			}
+			if seen[id] {
+				return appConfig{}, fmt.Errorf("config %s: duplicate column %q", path, value)
+			}
+			seen[id] = true
+			config.columns = append(config.columns, id)
+		}
+	}
+	if raw.Status != nil {
+		config.status = make([]string, len(raw.Status))
+		copy(config.status, raw.Status)
+	}
+	if raw.Summary.Enabled != nil {
+		config.showSummary = *raw.Summary.Enabled
+	}
+	return config, nil
+}
+
+func isColumn(id columnID) bool {
+	for _, available := range availableColumns {
+		if id == available {
+			return true
+		}
+	}
+	return false
+}

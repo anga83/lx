@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -24,6 +25,10 @@ type model struct {
 	height          int
 	mode            sortMode
 	reverse         bool
+	columns         []columnID
+	status          []string
+	showSummary     bool
+	columnsDialog   bool
 	loading         bool
 	showHelp        bool
 	useCreationTime bool
@@ -56,13 +61,25 @@ var (
 )
 
 func newModel(dir string, mode sortMode, reverse bool) model {
+	config := defaultConfig()
+	config.mode = mode
+	config.reverse = reverse
+	return newModelWithConfig(dir, config)
+}
+
+func newModelWithConfig(dir string, config appConfig) model {
 	absolute, err := filepath.Abs(dir)
 	initialErr := ""
 	if err != nil {
 		initialErr = err.Error()
 		absolute = dir
 	}
-	return model{dir: absolute, mode: mode, reverse: reverse, loading: true, err: initialErr}
+	return model{
+		dir: absolute, mode: config.mode, reverse: config.reverse,
+		useCreationTime: config.useCreationTime, columns: append([]columnID(nil), config.columns...),
+		status: append([]string{}, config.status...), showSummary: config.showSummary,
+		loading: true, err: initialErr,
+	}
 }
 
 func (m model) Init() tea.Cmd {
@@ -132,6 +149,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.openPromptPath, m.openPromptName = "", ""
 			}
 			return m, nil
+		}
+		if m.columnsDialog {
+			switch msg.String() {
+			case "esc", "escape", "enter", "v":
+				m.columnsDialog = false
+				return m, nil
+			default:
+				if len(msg.String()) == 1 && msg.String()[0] >= '1' && msg.String()[0] <= '7' {
+					m.toggleColumn(availableColumns[msg.String()[0]-'1'])
+				}
+				return m, nil
+			}
 		}
 		if m.searchActive {
 			switch msg.String() {
@@ -234,6 +263,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.load()
 		case "?":
 			m.showHelp = !m.showHelp
+		case "v":
+			m.columnsDialog = true
 		case "esc", "escape":
 			if m.showHelp {
 				m.showHelp = false
@@ -264,6 +295,18 @@ func (m *model) setSort(mode sortMode) {
 	m.offset = 0
 }
 
+func (m *model) toggleColumn(id columnID) {
+	for i, current := range m.columns {
+		if current == id {
+			if len(m.columns) > 3 {
+				m.columns = append(m.columns[:i], m.columns[i+1:]...)
+			}
+			return
+		}
+	}
+	m.columns = append(m.columns, id)
+}
+
 func (m *model) keepCursorVisible() {
 	rows := m.listHeight()
 	if rows < 1 {
@@ -280,6 +323,12 @@ func (m model) listHeight() int {
 	height := m.height - 5
 	if m.showHelp {
 		height -= 5
+	}
+	if m.showSummary {
+		height--
+	}
+	if m.columnsDialog {
+		height -= len(availableColumns) + 2
 	}
 	if m.openPrompt {
 		height--
@@ -298,9 +347,8 @@ func (m model) View() string {
 	title := fmt.Sprintf("lx  %s  [%s%s]", m.dir, m.sortLabel(), reverseLabel(m.reverse))
 	lines := []string{fit(title, width), ""}
 	entries := m.visibleEntries()
-	nameWidth, sizeWidth, dateWidth, gap := m.columns(width)
-	header := padRight("NAME", nameWidth) + strings.Repeat(" ", gap) +
-		padLeft("SIZE", sizeWidth) + strings.Repeat(" ", gap) + padRight(m.dateLabel(), dateWidth)
+	layout := m.columnLayout(width)
+	header := m.renderHeader(layout)
 	lines = append(lines, header)
 
 	if m.loading {
@@ -313,24 +361,9 @@ func (m model) View() string {
 		} else {
 			start := min(m.offset, len(entries))
 			end := min(len(entries), start+m.listHeight())
-			dateFormat := dateFormatForWidth(dateWidth)
 			for i := start; i < end; i++ {
 				item := entries[i]
-				nameCell := renderFilename(item.name, item.isDir, nameWidth)
-				if i == m.cursor {
-					nameCell = renderFilenameWithMarkerStyle(item.name, item.isDir, nameWidth, false)
-				}
-				size := formatSize(item.size)
-				if item.err != "" {
-					size = "ERR"
-				}
-				date := "—"
-				if itemDate, available := entryDate(item, m.useCreationTime); available {
-					date = itemDate.Format(dateFormat)
-				}
-				row := nameCell + strings.Repeat(" ", gap) +
-					padLeft(fit(size, sizeWidth), sizeWidth) + strings.Repeat(" ", gap) +
-					padRight(fit(date, dateWidth), dateWidth)
+				row := m.renderEntry(item, layout, i == m.cursor)
 				if i == m.cursor {
 					row = selectedStyle.Render(row)
 				}
@@ -339,6 +372,9 @@ func (m model) View() string {
 		}
 	}
 
+	if m.showSummary && !m.loading && m.err == "" {
+		lines = append(lines, m.summary(entries))
+	}
 	lines = append(lines, "")
 	status := m.footer(width)
 	if m.searchActive {
@@ -356,7 +392,17 @@ func (m model) View() string {
 		lines = append(lines, fit("Move ↑/↓ or j/k · Select click · Open Enter · Parent Backspace", width))
 		lines = append(lines, fit("Search / type · Backspace edit · Esc clear · arrows navigate", width))
 		lines = append(lines, fit("Sort n name · d date · t type · s size · c creation · m modified · r reverse", width))
-		lines = append(lines, fit("Reload Ctrl+R · Close ?/Esc · Quit q", width))
+		lines = append(lines, fit("Columns v · Reload Ctrl+R · Close ?/Esc · Quit q", width))
+	}
+	if m.columnsDialog {
+		lines = append(lines, fit("Columns · toggle 1-7 · Enter/Esc done (minimum 3)", width))
+		for i, id := range availableColumns {
+			marker := "[ ]"
+			if containsColumn(m.columns, id) {
+				marker = "[x]"
+			}
+			lines = append(lines, fit(fmt.Sprintf("%d %s %s", i+1, marker, columnLabel(id)), width))
+		}
 	}
 	if m.openPrompt {
 		status = fmt.Sprintf("Open %q with default application?  y yes · n no", m.openPromptName)
@@ -365,36 +411,252 @@ func (m model) View() string {
 	return strings.Join(lines, "\n")
 }
 
-func (m model) columns(width int) (nameWidth, sizeWidth, dateWidth, gap int) {
-	gap = 2
+type columnLayout struct {
+	id    columnID
+	width int
+}
+
+func (m model) columnLayout(width int) []columnLayout {
+	columns := m.columns
+	if len(columns) < 3 {
+		columns = defaultConfig().columns
+	}
+	gap := 2
 	if width < 5 {
 		gap = 0
 	}
-	sizeWidth = 4
-	for _, item := range m.entries {
-		if item.err == "" {
-			sizeWidth = max(sizeWidth, runewidth.StringWidth(formatSize(item.size)))
+	count := min(3, len(columns))
+	for count < len(columns) {
+		candidateWidth := gap * count
+		hasName := false
+		for _, id := range columns[:count+1] {
+			candidateWidth += minimumColumnWidth(id)
+			hasName = hasName || id == columnName
+		}
+		if hasName {
+			candidateWidth += 7
+		}
+		if candidateWidth > width {
+			break
+		}
+		count++
+	}
+	columns = columns[:count]
+
+	widths := make([]int, len(columns))
+	totalMinimum := 0
+	for i, id := range columns {
+		widths[i] = minimumColumnWidth(id)
+		totalMinimum += widths[i]
+	}
+	gapWidth := gap * (len(columns) - 1)
+	available := max(len(columns), width-gapWidth)
+	if totalMinimum > available {
+		for i := range widths {
+			widths[i] = 1
+		}
+		totalMinimum = len(widths)
+	}
+	extra := available - totalMinimum
+	nameIndex := -1
+	for i, id := range columns {
+		if id == columnName {
+			nameIndex = i
+			break
 		}
 	}
-	sizeWidth = min(sizeWidth, 10)
-	dateWidth = 16
-	if width-sizeWidth-dateWidth-2*gap < 8 {
-		dateWidth = 11
+	nameReserve := 0
+	if nameIndex >= 0 {
+		nameReserve = min(8, extra)
 	}
-	if width-sizeWidth-dateWidth-2*gap < 8 {
-		dateWidth = 5
+	for i, id := range columns {
+		if i == nameIndex {
+			continue
+		}
+		additional := min(max(0, preferredColumnWidth(m, id)-widths[i]), max(0, extra-nameReserve))
+		widths[i] += additional
+		extra -= additional
 	}
-	if width-sizeWidth-dateWidth-2*gap < 1 && gap > 0 {
-		gap = 1
+	if nameIndex >= 0 {
+		widths[nameIndex] += extra
+	} else if extra > 0 && len(widths) > 0 {
+		widths[0] += extra
 	}
-	if width-sizeWidth-dateWidth-2*gap < 1 {
-		dateWidth = max(1, width-sizeWidth-2*gap-1)
+
+	layout := make([]columnLayout, len(columns))
+	for i, id := range columns {
+		layout[i] = columnLayout{id: id, width: widths[i]}
 	}
-	if width-sizeWidth-dateWidth-2*gap < 1 {
-		sizeWidth = max(1, width-dateWidth-2*gap-1)
+	return layout
+}
+
+func minimumColumnWidth(id columnID) int {
+	switch id {
+	case columnSize:
+		return 4
+	case columnModified, columnCreation:
+		return 5
+	case columnType:
+		return 4
+	case columnRights:
+		return 10
+	default:
+		return 1
 	}
-	nameWidth = max(1, width-sizeWidth-dateWidth-2*gap)
-	return
+}
+
+func preferredColumnWidth(m model, id columnID) int {
+	capWidth := 40
+	switch id {
+	case columnSize:
+		capWidth = 10
+	case columnModified, columnCreation:
+		capWidth = 16
+	case columnType:
+		capWidth = 12
+	case columnRights:
+		capWidth = 12
+	case columnOwner:
+		capWidth = 20
+	}
+	preferred := runewidth.StringWidth(columnHeader(id))
+	for _, item := range m.entries {
+		preferred = max(preferred, runewidth.StringWidth(m.columnValue(item, id, 16)))
+	}
+	return min(preferred, capWidth)
+}
+
+func (m model) renderHeader(layout []columnLayout) string {
+	cells := make([]string, len(layout))
+	for i, column := range layout {
+		header := columnHeader(column.id)
+		if column.id == columnSize {
+			cells[i] = padLeft(header, column.width)
+		} else {
+			cells[i] = padRight(header, column.width)
+		}
+	}
+	return strings.Join(cells, columnGap(layout))
+}
+
+func columnGap(layout []columnLayout) string {
+	if len(layout) < 2 {
+		return ""
+	}
+	width := 2
+	for _, column := range layout {
+		if column.width == 1 {
+			width = 0
+			break
+		}
+	}
+	return strings.Repeat(" ", width)
+}
+
+func (m model) renderEntry(item entry, layout []columnLayout, selected bool) string {
+	cells := make([]string, len(layout))
+	for i, column := range layout {
+		if column.id == columnName {
+			if selected {
+				cells[i] = renderFilenameWithMarkerStyle(item.name, item.isDir, column.width, false)
+			} else {
+				cells[i] = renderFilename(item.name, item.isDir, column.width)
+			}
+			continue
+		}
+		value := fit(m.columnValue(item, column.id, column.width), column.width)
+		if column.id == columnSize {
+			cells[i] = padLeft(value, column.width)
+		} else {
+			cells[i] = padRight(value, column.width)
+		}
+	}
+	return strings.Join(cells, columnGap(layout))
+}
+
+func (m model) columnValue(item entry, id columnID, width int) string {
+	switch id {
+	case columnSize:
+		if item.err != "" {
+			return "ERR"
+		}
+		return formatSize(item.size)
+	case columnModified, columnCreation:
+		useCreationTime := id == columnCreation
+		date, available := entryDate(item, useCreationTime)
+		if !available {
+			return "—"
+		}
+		return date.Format(dateFormatForWidth(width))
+	case columnType:
+		if item.isDir {
+			return "DIR"
+		}
+		if extension := fileExtension(item.name); extension != "" {
+			return extension
+		}
+		return "—"
+	case columnRights:
+		return item.rights
+	case columnOwner:
+		if item.owner == "" {
+			return "—"
+		}
+		return item.owner
+	default:
+		return item.name
+	}
+}
+
+func columnHeader(id columnID) string {
+	switch id {
+	case columnName:
+		return "NAME"
+	case columnSize:
+		return "SIZE"
+	case columnModified:
+		return "MODIFIED"
+	case columnCreation:
+		return "CREATION"
+	case columnType:
+		return "TYPE"
+	case columnRights:
+		return "RIGHTS"
+	case columnOwner:
+		return "OWNER"
+	default:
+		return strings.ToUpper(string(id))
+	}
+}
+
+func columnLabel(id columnID) string {
+	switch id {
+	case columnName:
+		return "Name"
+	case columnSize:
+		return "Size"
+	case columnModified:
+		return "Modified"
+	case columnCreation:
+		return "Creation"
+	case columnType:
+		return "Type"
+	case columnRights:
+		return "Rights"
+	case columnOwner:
+		return "Owner"
+	default:
+		return string(id)
+	}
+}
+
+func containsColumn(columns []columnID, id columnID) bool {
+	for _, column := range columns {
+		if column == id {
+			return true
+		}
+	}
+	return false
 }
 
 func dateFormatForWidth(width int) string {
@@ -452,13 +714,6 @@ func renderName(name, suffix string, width int) string {
 	return prefix + mutedStyle.Render("...") + extension + suffix + strings.Repeat(" ", max(0, width-runewidth.StringWidth(prefix)-3-runewidth.StringWidth(extension)-runewidth.StringWidth(suffix)))
 }
 
-func (m model) dateLabel() string {
-	if m.useCreationTime {
-		return "CREATION"
-	}
-	return "MODIFIED"
-}
-
 func (m model) sortLabel() string {
 	if m.mode == sortByModified {
 		return "date"
@@ -467,16 +722,102 @@ func (m model) sortLabel() string {
 }
 
 func (m model) footer(width int) string {
-	switch {
-	case width >= 100:
-		return "/ search · Sort: n name · d date · t type · s size · c created · m modified · r reverse | Enter open · Backspace parent · ? help · q quit"
-	case width >= 58:
-		return "/ search · Sort: n/d/t/s · c/m date · r reverse | Enter open · Backspace parent · ? help"
-	case width >= 38:
-		return "/ search · Sort n/d/t/s/r · c/m date | Enter open · Backspace parent · ?"
-	default:
-		return "/ search · Sort n/d/t/s/r · c/m date | Enter open · Backspace parent"
+	status := m.status
+	if status == nil {
+		status = defaultConfig().status
 	}
+	if slices.Equal(status, defaultConfig().status) {
+		switch {
+		case width >= 100:
+			return "/ search · Sort: n name · d date · t type · s size · c created · m modified · r reverse | Enter open · Backspace parent · ? help · q quit"
+		case width >= 58:
+			return "/ search · Sort: n/d/t/s · c/m date · r reverse | Enter open · Backspace parent · ? help"
+		case width >= 38:
+			return "/ search · Sort n/d/t/s/r · c/m date | Enter open · Backspace parent · ?"
+		default:
+			return "/ search · Sort n/d/t/s/r · c/m date | Enter open · Backspace parent"
+		}
+	}
+	parts := make([]string, len(status))
+	for i, item := range status {
+		parts[i] = statusItemLabel(item, width)
+	}
+	return strings.Join(parts, "")
+}
+
+func statusItemLabel(item string, width int) string {
+	switch item {
+	case "search":
+		return "/ search"
+	case "sort":
+		if width >= 100 {
+			return "Sort: n name · d date · t type · s size"
+		}
+		if width >= 58 {
+			return "Sort: n/d/t/s"
+		}
+		return "Sort n/d/t/s"
+	case "date":
+		if width >= 100 {
+			return "c created · m modified"
+		}
+		return "c/m date"
+	case "reverse":
+		if width >= 58 {
+			return "r reverse"
+		}
+		return "r"
+	case "open":
+		if width >= 38 {
+			return "Enter open"
+		}
+		return "Enter"
+	case "parent":
+		if width >= 38 {
+			return "Backspace parent"
+		}
+		return "Backspace"
+	case "help":
+		if width >= 38 {
+			return "? help"
+		}
+		return "?"
+	case "quit":
+		if width >= 38 {
+			return "q quit"
+		}
+		return "q"
+	default:
+		return item
+	}
+}
+
+func (m model) summary(entries []entry) string {
+	directories, files := 0, 0
+	var total int64
+	for _, item := range entries {
+		if item.isParent {
+			continue
+		}
+		if item.isDir {
+			directories++
+		} else {
+			files++
+		}
+		total += item.size
+	}
+	counts := make([]string, 0, 2)
+	if directories > 0 {
+		counts = append(counts, fmt.Sprintf("%d Directories", directories))
+	}
+	if files > 0 {
+		counts = append(counts, fmt.Sprintf("%d Files", files))
+	}
+	summary := "Total Size: " + formatSize(total)
+	if len(counts) == 0 {
+		return summary
+	}
+	return strings.Join(counts, ", ") + " · " + summary
 }
 
 func openFileCmd(path string) tea.Cmd {
