@@ -111,15 +111,16 @@ const char *lx_quicklook_preview(const char *path) {
 		NSResponder *previousResponder = [[panel nextResponder] retain];
 
 		[panel setNextResponder:controller];
+		[application activateIgnoringOtherApps:YES];
+		[panel makeKeyAndOrderFront:nil];
 		[panel updateController];
 		if (panel.currentController != controller) {
+			[panel orderOut:nil];
 			[panel setNextResponder:previousResponder];
 			[previousResponder release];
 			[controller release];
 			return "Could not take control of the Quick Look panel";
 		}
-		[application activateIgnoringOtherApps:YES];
-		[panel makeKeyAndOrderFront:nil];
 		[application runModalForWindow:panel];
 
 		[panel orderOut:nil];
