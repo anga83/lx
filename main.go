@@ -10,7 +10,17 @@ import (
 
 var version = "1.2.4"
 
+const quickLookHelperFlag = "--internal-quicklook-helper"
+
 func main() {
+	if handled, err := maybeRunQuickLookHelper(os.Args[1:]); handled {
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "lx Quick Look helper: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	sortFlag := flag.String("sort", "", "initial sort: name, modified, type, or size (overrides config)")
 	reverseFlag := flag.Bool("reverse", false, "reverse the selected sort's default direction (overrides config)")
 	showVersion := false
