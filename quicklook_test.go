@@ -32,6 +32,18 @@ func TestQuickLookCommandPreservesFileAndDirectoryPaths(t *testing.T) {
 	}
 }
 
+func TestQuickLookRequestRunsOutsideModelUpdate(t *testing.T) {
+	m := model{dir: "/tmp", cursor: 1}
+	updated, command := m.Update(quickLookRequestMsg{path: "/tmp/preview file.pdf"})
+	if command == nil {
+		t.Fatal("Quick Look request did not return a command")
+	}
+	got := updated.(model)
+	if got.dir != m.dir || got.cursor != m.cursor {
+		t.Fatalf("Quick Look request changed navigation or selection: dir=%q cursor=%d", got.dir, got.cursor)
+	}
+}
+
 func TestSpaceStartsQuickLookForSelectedEntryOnlyOnMacOS(t *testing.T) {
 	items := []entry{
 		{name: "preview.pdf", path: "/tmp/preview.pdf"},

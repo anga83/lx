@@ -1,30 +1,15 @@
-//go:build darwin && cgo
+//go:build darwin
 
 package main
 
-/*
-#cgo darwin LDFLAGS: -framework AppKit -framework QuickLookUI
-#include <stdlib.h>
-const char *lx_quicklook_preview(const char *path);
-*/
-import "C"
-
 import (
 	"fmt"
-	"runtime"
-	"unsafe"
+	"os/exec"
 )
 
-func lockQuickLookThread() {
-	runtime.LockOSThread()
-}
-
 func quickLookPreview(path string) error {
-	cPath := C.CString(path)
-	defer C.free(unsafe.Pointer(cPath))
-
-	if message := C.lx_quicklook_preview(cPath); message != nil {
-		return fmt.Errorf("%s", C.GoString(message))
+	if err := exec.Command("qlmanage", "-p", path).Run(); err != nil {
+		return fmt.Errorf("could not run qlmanage -p: %w", err)
 	}
 	return nil
 }

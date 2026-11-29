@@ -135,8 +135,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.err = "Could not preview with Quick Look: " + msg.err.Error()
 		}
 	case quickLookRequestMsg:
-		err := quickLookPreview(msg.path)
+		path := msg.path
 		return m, func() tea.Msg {
+			err := quickLookPreview(path)
 			return quickLookResultMsg{err: err}
 		}
 	case tea.MouseMsg:
