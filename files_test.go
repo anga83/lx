@@ -74,7 +74,7 @@ func TestLoadEntriesIncludesDotfilesAndRecursiveDirectorySize(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	entries, err := loadEntries(root)
+	entries, err := loadEntries(root, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,6 +92,43 @@ func TestLoadEntriesIncludesDotfilesAndRecursiveDirectorySize(t *testing.T) {
 	}
 	if !hiddenFound || !folderFound {
 		t.Fatalf("expected hidden file and folder in entries: %#v", entries)
+	}
+}
+
+func TestLoadEntriesCanSkipRecursiveDirectorySizes(t *testing.T) {
+	root := t.TempDir()
+	folder := filepath.Join(root, "folder")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "nested.txt"), []byte("12345"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "top-level.txt"), []byte("1234"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	entries, err := loadEntries(root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var folderFound, fileFound bool
+	for _, item := range entries {
+		switch item.name {
+		case "folder":
+			folderFound = true
+			if item.size != 0 {
+				t.Errorf("folder size = %d, want 0 when recursive sizing is skipped", item.size)
+			}
+		case "top-level.txt":
+			fileFound = true
+			if item.size != 4 {
+				t.Errorf("file size = %d, want 4 when recursive directory sizing is skipped", item.size)
+			}
+		}
+	}
+	if !folderFound || !fileFound {
+		t.Fatalf("loaded entries do not contain the expected folder and file: %#v", entries)
 	}
 }
 

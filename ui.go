@@ -15,29 +15,30 @@ import (
 )
 
 type model struct {
-	dir             string
-	entries         []entry
-	filteredEntries []entry
-	searchQuery     string
-	searchActive    bool
-	cursor          int
-	offset          int
-	width           int
-	height          int
-	mode            sortMode
-	reverse         bool
-	columns         []columnID
-	status          []string
-	showSummary     bool
-	quickLook       quickLookMode
-	columnsDialog   bool
-	loading         bool
-	showHelp        bool
-	useCreationTime bool
-	openPrompt      bool
-	openPromptPath  string
-	openPromptName  string
-	err             string
+	dir                   string
+	entries               []entry
+	filteredEntries       []entry
+	searchQuery           string
+	searchActive          bool
+	cursor                int
+	offset                int
+	width                 int
+	height                int
+	mode                  sortMode
+	reverse               bool
+	columns               []columnID
+	status                []string
+	showSummary           bool
+	disableDirectorySizes bool
+	quickLook             quickLookMode
+	columnsDialog         bool
+	loading               bool
+	showHelp              bool
+	useCreationTime       bool
+	openPrompt            bool
+	openPromptPath        string
+	openPromptName        string
+	err                   string
 }
 
 type loadedMsg struct {
@@ -84,8 +85,9 @@ func newModelWithConfig(dir string, config appConfig) model {
 		dir: absolute, mode: config.mode, reverse: config.reverse,
 		useCreationTime: config.useCreationTime, columns: append([]columnID(nil), config.columns...),
 		status: append([]string{}, config.status...), showSummary: config.showSummary,
-		quickLook: config.quickLook,
-		loading:   true, err: initialErr,
+		disableDirectorySizes: config.disableDirectorySizes,
+		quickLook:             config.quickLook,
+		loading:               true, err: initialErr,
 	}
 }
 
@@ -96,8 +98,9 @@ func (m model) Init() tea.Cmd {
 func (m model) load() tea.Cmd {
 	dir := m.dir
 	useCreationTime := m.useCreationTime
+	computeDirectorySizes := !m.disableDirectorySizes && containsColumn(m.columns, columnSize)
 	return func() tea.Msg {
-		entries, err := loadEntries(dir)
+		entries, err := loadEntries(dir, computeDirectorySizes)
 		if err == nil {
 			sortEntriesWithDateSource(entries, m.mode, m.reverse, useCreationTime)
 		}
@@ -168,7 +171,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			default:
 				if len(msg.String()) == 1 && msg.String()[0] >= '1' && msg.String()[0] <= '7' {
-					m.toggleColumn(availableColumns[msg.String()[0]-'1'])
+					id := availableColumns[msg.String()[0]-'1']
+					hadSize := containsColumn(m.columns, columnSize)
+					m.toggleColumn(id)
+					if id == columnSize && !hadSize && !m.disableDirectorySizes {
+						m.loading = true
+						m.err = ""
+						return m, m.load()
+					}
 				}
 				return m, nil
 			}
@@ -600,6 +610,9 @@ func (m model) columnValue(item entry, id columnID, width int) string {
 	case columnSize:
 		if item.err != "" {
 			return "ERR"
+		}
+		if item.isDir && m.disableDirectorySizes {
+			return "-"
 		}
 		return formatSize(item.size)
 	case columnModified, columnCreation:

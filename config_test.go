@@ -43,6 +43,7 @@ status: [search, " <> ", quit]
 summary:
   enabled: true
 quicklook: native
+directory-size: true
 `
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
@@ -52,7 +53,7 @@ quicklook: native
 		t.Fatal(err)
 	}
 	if got.mode != sortBySize || !got.useCreationTime || !got.reverse || !got.showSummary ||
-		got.quickLook != quickLookNative {
+		!got.disableDirectorySizes || got.quickLook != quickLookNative {
 		t.Fatalf("loaded config has incorrect scalar settings: %#v", got)
 	}
 	if want := []columnID{columnName, columnCreation, columnModified, columnRights}; !reflect.DeepEqual(got.columns, want) {
@@ -60,6 +61,17 @@ quicklook: native
 	}
 	if want := []string{"search", " <> ", "quit"}; !reflect.DeepEqual(got.status, want) {
 		t.Fatalf("status = %v, want %v", got.status, want)
+	}
+
+	if err := os.WriteFile(path, []byte("directory-size: false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	enabled, err := loadConfigFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if enabled.disableDirectorySizes {
+		t.Fatal("directory-size: false unexpectedly disabled directory sizing")
 	}
 }
 
@@ -110,7 +122,7 @@ func TestLoadEntriesCollectsRightsAndOwner(t *testing.T) {
 	if err := os.WriteFile(path, []byte("data"), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	entries, err := loadEntries(root)
+	entries, err := loadEntries(root, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,6 +222,83 @@ func TestColumnSelectionIsTemporaryAndKeepsMinimumThree(t *testing.T) {
 	_, cmd := m.Update(keyRunes('q'))
 	if cmd != nil {
 		t.Fatal("q in the column selector unexpectedly triggered a command")
+	}
+}
+
+func TestAddingSizeColumnReloadsWithDirectorySizes(t *testing.T) {
+	root := t.TempDir()
+	folder := filepath.Join(root, "folder")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "nested.txt"), []byte("12345"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := model{
+		dir:           root,
+		columns:       []columnID{columnName, columnModified, columnType},
+		columnsDialog: true,
+	}
+	withoutSize := m.load()().(loadedMsg)
+	for _, item := range withoutSize.entries {
+		if item.name == "folder" && item.size != 0 {
+			t.Fatalf("folder size without the Size column = %d, want 0", item.size)
+		}
+	}
+
+	updated, cmd := m.Update(keyRunes('2'))
+	loadedModel := updated.(model)
+	if !loadedModel.loading || cmd == nil {
+		t.Fatal("adding the Size column did not start a directory reload")
+	}
+	loaded := cmd().(loadedMsg)
+	for _, item := range loaded.entries {
+		if item.name == "folder" {
+			if item.size != 5 {
+				t.Fatalf("folder size after adding Size = %d, want 5", item.size)
+			}
+			return
+		}
+	}
+	t.Fatal("reloaded entries do not contain folder")
+}
+
+func TestDisabledDirectorySizesShowPlaceholder(t *testing.T) {
+	root := t.TempDir()
+	folder := filepath.Join(root, "folder")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "nested.txt"), []byte("12345"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := model{
+		dir:                   root,
+		columns:               []columnID{columnName, columnSize, columnModified},
+		disableDirectorySizes: true,
+	}
+	loaded := m.load()().(loadedMsg)
+	if loaded.err != nil {
+		t.Fatal(loaded.err)
+	}
+	var folderFound bool
+	for _, item := range loaded.entries {
+		if item.name != "folder" {
+			continue
+		}
+		folderFound = true
+		if item.size != 0 {
+			t.Fatalf("folder size with directory-size: true = %d, want 0", item.size)
+		}
+		if got := m.columnValue(item, columnSize, 10); got != "-" {
+			t.Fatalf("directory Size cell = %q, want dash", got)
+		}
+	}
+	if !folderFound {
+		t.Fatal("loaded entries do not contain folder")
+	}
+	if got := m.columnValue(entry{name: "file.txt", size: 4}, columnSize, 10); got != "4  B" {
+		t.Fatalf("file Size cell = %q, want file size", got)
 	}
 }
 

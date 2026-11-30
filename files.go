@@ -63,7 +63,7 @@ func filterEntries(entries []entry, query string) []entry {
 	return filtered
 }
 
-func loadEntries(dir string) ([]entry, error) {
+func loadEntries(dir string, computeDirectorySizes bool) ([]entry, error) {
 	items, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -100,9 +100,9 @@ func loadEntries(dir string) ([]entry, error) {
 		current.isDir = info.IsDir()
 		current.rights = fileRights(path, info.Mode())
 		current.owner = fileOwner(info)
-		if current.isDir {
+		if current.isDir && computeDirectorySizes {
 			current.size, infoErr = directorySize(path)
-		} else {
+		} else if !current.isDir {
 			current.size = info.Size()
 		}
 		if infoErr != nil {

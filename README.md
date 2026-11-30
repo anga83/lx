@@ -91,6 +91,10 @@ columns:
   - size
   - modified
 
+# Set true to disable recursive directory sizes even when Size is shown.
+# Defaults to false; when omitted or false, sizes are loaded only if Size is selected.
+directory-size: false
+
 # Ordered status actions and literal text/separators. Available actions:
 # search, sort, date, reverse, open, parent, help, quit,
 # columns, reload, summary.
@@ -145,6 +149,13 @@ only the matching entries. Directory sizes are recursive; the summary adds
 the sizes of the visible entries. Press `u` during a session to temporarily
 toggle the summary; changes to the summary, columns, sorting, and date source
 are not saved when quitting.
+
+Recursive directory sizes are loaded only while the `size` column is selected.
+When it is hidden, directory sizes are not computed (and directories sort as
+size zero if sorting by size). Set `directory-size: true` to disable recursive
+directory sizing even when the column is selected; directory Size cells then
+show `-`. File sizes are always available. The default configuration preserves
+the usual recursive sizes because `size` is selected by default.
 
 ## Requirements
 

@@ -34,18 +34,20 @@ var availableColumns = []columnID{
 }
 
 type appConfig struct {
-	mode            sortMode
-	useCreationTime bool
-	reverse         bool
-	columns         []columnID
-	status          []string
-	showSummary     bool
-	quickLook       quickLookMode
+	mode                  sortMode
+	useCreationTime       bool
+	reverse               bool
+	columns               []columnID
+	status                []string
+	showSummary           bool
+	disableDirectorySizes bool
+	quickLook             quickLookMode
 }
 
 type configFile struct {
-	QuickLook *string `yaml:"quicklook"`
-	Sort      struct {
+	QuickLook     *string `yaml:"quicklook"`
+	DirectorySize *bool   `yaml:"directory-size"`
+	Sort          struct {
 		By      *string `yaml:"by"`
 		Date    *string `yaml:"date"`
 		Reverse *bool   `yaml:"reverse"`
@@ -153,6 +155,9 @@ func loadConfigFile(path string) (appConfig, error) {
 	}
 	if raw.Summary.Enabled != nil {
 		config.showSummary = *raw.Summary.Enabled
+	}
+	if raw.DirectorySize != nil {
+		config.disableDirectorySizes = *raw.DirectorySize
 	}
 	return config, nil
 }
