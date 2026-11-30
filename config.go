@@ -157,7 +157,7 @@ func loadConfigFile(path string) (appConfig, error) {
 		config.showSummary = *raw.Summary.Enabled
 	}
 	if raw.DirectorySize != nil {
-		config.disableDirectorySizes = *raw.DirectorySize
+		config.disableDirectorySizes = !*raw.DirectorySize
 	}
 	return config, nil
 }

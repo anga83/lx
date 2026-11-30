@@ -53,7 +53,7 @@ directory-size: true
 		t.Fatal(err)
 	}
 	if got.mode != sortBySize || !got.useCreationTime || !got.reverse || !got.showSummary ||
-		!got.disableDirectorySizes || got.quickLook != quickLookNative {
+		got.disableDirectorySizes || got.quickLook != quickLookNative {
 		t.Fatalf("loaded config has incorrect scalar settings: %#v", got)
 	}
 	if want := []columnID{columnName, columnCreation, columnModified, columnRights}; !reflect.DeepEqual(got.columns, want) {
@@ -66,12 +66,12 @@ directory-size: true
 	if err := os.WriteFile(path, []byte("directory-size: false\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	enabled, err := loadConfigFile(path)
+	disabled, err := loadConfigFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if enabled.disableDirectorySizes {
-		t.Fatal("directory-size: false unexpectedly disabled directory sizing")
+	if !disabled.disableDirectorySizes {
+		t.Fatal("directory-size: false did not disable directory sizing")
 	}
 }
 
@@ -288,7 +288,7 @@ func TestDisabledDirectorySizesShowPlaceholder(t *testing.T) {
 		}
 		folderFound = true
 		if item.size != 0 {
-			t.Fatalf("folder size with directory-size: true = %d, want 0", item.size)
+			t.Fatalf("folder size with directory-size: false = %d, want 0", item.size)
 		}
 		if got := m.columnValue(item, columnSize, 10); got != "-" {
 			t.Fatalf("directory Size cell = %q, want dash", got)
