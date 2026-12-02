@@ -868,16 +868,19 @@ func (m model) summary(entries []entry) string {
 
 func openFileCmd(path string) tea.Cmd {
 	return func() tea.Msg {
-		var command *exec.Cmd
-		switch runtime.GOOS {
-		case "darwin":
-			command = exec.Command("open", path)
-		case "windows":
-			command = exec.Command("cmd", "/c", "start", "", path)
-		default:
-			command = exec.Command("xdg-open", path)
-		}
+		command := openFileExec(path, runtime.GOOS)
 		return openResultMsg{err: command.Start()}
+	}
+}
+
+func openFileExec(path, goos string) *exec.Cmd {
+	switch goos {
+	case "darwin":
+		return exec.Command("open", path)
+	case "windows":
+		return exec.Command("cmd", "/c", "start", "", path)
+	default:
+		return exec.Command("xdg-open", path)
 	}
 }
 

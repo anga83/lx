@@ -29,6 +29,23 @@ go build -o lx .
 
 The current directory is used when no directory argument is provided.
 
+Windows release downloads contain `lx.exe` for amd64 and arm64. The same
+executable works in Command Prompt and PowerShell. From the directory
+containing the executable:
+
+```powershell
+.\lx.exe --version
+.\lx.exe C:\Users\Alice\Documents
+```
+
+In Command Prompt, use `.\lx.exe` from that directory, or `lx.exe` if its
+directory is on `PATH`:
+
+```bat
+.\lx.exe --version
+lx.exe C:\Users\Alice\Documents
+```
+
 | Flag | Description |
 | --- | --- |
 | `--sort <mode>` | Initial sort: `name`, `modified`, `type`, or `size` (overrides `sort.by`) |
@@ -67,9 +84,10 @@ their errors are shown in the status line when selected.
 
 ## Configuration
 
-On macOS and Linux, `lx` reads `~/.config/lx/config.yml` if it exists. Create
-the directory and file yourself; omitted settings use the defaults shown
-below. Invalid YAML or unsupported values are reported before the TUI starts.
+`lx` reads `~/.config/lx/config.yml` on macOS and Linux, or
+`%USERPROFILE%\.config\lx\config.yml` on Windows, if it exists. Create the
+directory and file yourself; omitted settings use the defaults shown below.
+Invalid YAML or unsupported values are reported before the TUI starts.
 Explicit `--sort` and `--reverse` flags override their matching config values.
 Quick Look is macOS-only; its backend can be selected with `quicklook`.
 

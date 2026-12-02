@@ -36,14 +36,24 @@ jobs:
 
           version="${RELEASE_TAG#v}"
           mkdir -p dist
-          for target in darwin/arm64 linux/amd64 linux/arm64; do
+          for target in darwin/arm64 linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
             GOOS="${target%/*}"
             GOARCH="${target#*/}"
             asset="lx_${version}_${GOOS}_${GOARCH}"
+            binary="dist/$asset"
+            if [ "$GOOS" = "windows" ]; then
+              binary="${binary}.exe"
+            fi
             CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" \
-              go build -trimpath -ldflags="-s -w -X main.version=$version" -o "dist/$asset" .
-            tar -C dist -czf "dist/${asset}.tar.gz" "$asset"
-            sha256sum "dist/${asset}.tar.gz" > "dist/${asset}.tar.gz.sha256"
+              go build -trimpath -ldflags="-s -w -X main.version=$version" -o "$binary" .
+            if [ "$GOOS" = "windows" ]; then
+              archive="dist/${asset}.zip"
+              (cd dist && zip -q "${asset}.zip" "${asset}.exe")
+            else
+              archive="dist/${asset}.tar.gz"
+              tar -C dist -czf "$archive" "$asset"
+            fi
+            sha256sum "$archive" > "${archive}.sha256"
           done
       - name: Create GitHub Release and upload assets
         env:

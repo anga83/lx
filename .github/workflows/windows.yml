@@ -1,0 +1,29 @@
+name: Windows
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Run tests
+        run: go test ./...
+      - name: Build Windows executable
+        run: go build -o lx.exe .
+      - name: Run CLI from Command Prompt
+        shell: cmd
+        run: .\lx.exe --version
+      - name: Run CLI from PowerShell
+        shell: pwsh
+        run: .\lx.exe --version
