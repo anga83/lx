@@ -179,6 +179,39 @@ func TestLoadEntriesIdentifiesSymlinksAndDirectoryTargets(t *testing.T) {
 	}
 }
 
+func TestParentAndSymlinkReturnRowsLeaveMetadataColumnsBlank(t *testing.T) {
+	m := model{}
+	layout := []columnLayout{
+		{id: columnName, width: 28},
+		{id: columnSize, width: 8},
+		{id: columnModified, width: 16},
+	}
+	items := []entry{
+		{name: "..", isDir: true, isParent: true, size: 1024, modTime: time.Now()},
+		{name: "← return to symlink location", isReturn: true, size: 1024, modTime: time.Now()},
+	}
+	for _, item := range items {
+		for _, selected := range []bool{false, true} {
+			name := fit(item.name, layout[0].width)
+			if item.isParent {
+				if selected {
+					name = renderFilenameWithMarkerStyle(item.name, item.isDir, layout[0].width, false)
+				} else {
+					name = renderFilename(item.name, item.isDir, layout[0].width)
+				}
+			}
+			want := strings.Join([]string{
+				name,
+				strings.Repeat(" ", layout[1].width),
+				strings.Repeat(" ", layout[2].width),
+			}, columnGap(layout))
+			if got := m.renderEntry(item, layout, selected); got != want {
+				t.Errorf("renderEntry(%q, selected=%t) = %q, want %q", item.name, selected, got, want)
+			}
+		}
+	}
+}
+
 func TestSymlinkNameUsesItsOwnStyle(t *testing.T) {
 	item := entry{name: "link", isSymlink: true}
 	layout := []columnLayout{{id: columnName, width: 10}}

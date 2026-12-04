@@ -676,6 +676,10 @@ func columnGap(layout []columnLayout) string {
 func (m model) renderEntry(item entry, layout []columnLayout, selected bool) string {
 	cells := make([]string, len(layout))
 	for i, column := range layout {
+		if column.id != columnName && (item.isParent || item.isReturn) {
+			cells[i] = strings.Repeat(" ", column.width)
+			continue
+		}
 		if column.id == columnName {
 			if item.isReturn {
 				cells[i] = fit(item.name, column.width)
