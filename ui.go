@@ -38,13 +38,20 @@ type model struct {
 	openPrompt            bool
 	openPromptPath        string
 	openPromptName        string
+	returnTargetDir       string
+	returnFromDir         string
+	returnSymlinkPath     string
+	selectAfterLoad       string
 	err                   string
 }
 
 type loadedMsg struct {
-	dir     string
-	entries []entry
-	err     error
+	dir               string
+	entries           []entry
+	returnTargetDir   string
+	returnFromDir     string
+	returnSymlinkPath string
+	err               error
 }
 
 type openResultMsg struct {
@@ -57,6 +64,7 @@ type quickLookResultMsg struct {
 
 var (
 	mutedStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
+	symlinkStyle   = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#2188ff", Dark: "#79c0ff"})
 	directoryStyle = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{
 		Light: "#007d9c",
 		Dark:  "#58c4dc",
@@ -91,6 +99,31 @@ func newModelWithConfig(dir string, config appConfig) model {
 	}
 }
 
+func (m *model) clearSymlinkReturn() {
+	m.returnTargetDir = ""
+	m.returnFromDir = ""
+	m.returnSymlinkPath = ""
+}
+
+func symlinkBrowseDirectory(item entry) (string, error) {
+	target, err := filepath.EvalSymlinks(item.path)
+	if err != nil {
+		return "", fmt.Errorf("resolve %q: %w", item.path, err)
+	}
+	target, err = filepath.Abs(target)
+	if err != nil {
+		return "", fmt.Errorf("resolve target path: %w", err)
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		return "", fmt.Errorf("inspect target %q: %w", target, err)
+	}
+	if info.IsDir() {
+		return target, nil
+	}
+	return filepath.Dir(target), nil
+}
+
 func (m model) Init() tea.Cmd {
 	return m.load()
 }
@@ -99,19 +132,32 @@ func (m model) load() tea.Cmd {
 	dir := m.dir
 	useCreationTime := m.useCreationTime
 	computeDirectorySizes := !m.disableDirectorySizes && containsColumn(m.columns, columnSize)
+	returnTargetDir := m.returnTargetDir
+	returnFromDir := m.returnFromDir
+	returnSymlinkPath := m.returnSymlinkPath
 	return func() tea.Msg {
 		entries, err := loadEntries(dir, computeDirectorySizes)
 		if err == nil {
+			if dir == returnTargetDir && returnFromDir != "" && returnSymlinkPath != "" {
+				entries = append(entries, entry{
+					name: "← return to symlink location", path: returnFromDir, isReturn: true,
+				})
+			}
 			sortEntriesWithDateSource(entries, m.mode, m.reverse, useCreationTime)
 		}
-		return loadedMsg{dir: dir, entries: entries, err: err}
+		return loadedMsg{
+			dir: dir, entries: entries,
+			returnTargetDir: returnTargetDir, returnFromDir: returnFromDir,
+			returnSymlinkPath: returnSymlinkPath, err: err,
+		}
 	}
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case loadedMsg:
-		if msg.dir != m.dir {
+		if msg.dir != m.dir || msg.returnTargetDir != m.returnTargetDir ||
+			msg.returnFromDir != m.returnFromDir || msg.returnSymlinkPath != m.returnSymlinkPath {
 			return m, nil
 		}
 		m.loading = false
@@ -127,6 +173,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.filteredEntries = nil
 		m.cursor, m.offset = 0, 0
 		sortEntriesWithDateSource(m.entries, m.mode, m.reverse, m.useCreationTime)
+		if m.selectAfterLoad != "" {
+			for i, item := range m.entries {
+				if item.path == m.selectAfterLoad {
+					m.cursor = i
+					break
+				}
+			}
+			m.selectAfterLoad = ""
+			m.keepCursorVisible()
+		}
 		return m, nil
 	case openResultMsg:
 		if msg.err != nil {
@@ -230,8 +286,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.keepCursorVisible()
 		case "enter":
 			entries := m.visibleEntries()
-			if m.cursor < len(entries) && entries[m.cursor].isDir {
-				m.dir = entries[m.cursor].path
+			if m.cursor < len(entries) && (entries[m.cursor].isDir || entries[m.cursor].isReturn) {
+				selected := entries[m.cursor]
+				if selected.isReturn {
+					m.selectAfterLoad = m.returnSymlinkPath
+				} else {
+					m.selectAfterLoad = ""
+				}
+				m.clearSymlinkReturn()
+				m.dir = selected.path
 				m.loading = true
 				m.err = ""
 				m.searchActive = false
@@ -247,14 +310,37 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "backspace":
 			parent := filepath.Dir(m.dir)
 			if parent != m.dir {
+				m.clearSymlinkReturn()
+				m.selectAfterLoad = ""
 				m.dir = parent
 				m.loading = true
 				m.err = ""
 				return m, m.load()
 			}
+		case "tab":
+			entries := m.visibleEntries()
+			if m.loading || m.err != "" || m.cursor >= len(entries) || !entries[m.cursor].isSymlink {
+				return m, nil
+			}
+			targetDir, err := symlinkBrowseDirectory(entries[m.cursor])
+			if err != nil {
+				m.err = "Could not follow symlink: " + err.Error()
+				return m, nil
+			}
+			m.returnTargetDir = targetDir
+			m.returnFromDir = m.dir
+			m.returnSymlinkPath = entries[m.cursor].path
+			m.selectAfterLoad = ""
+			m.dir = targetDir
+			m.loading = true
+			m.err = ""
+			m.searchActive = false
+			m.searchQuery = ""
+			m.filteredEntries = nil
+			return m, m.load()
 		case " ":
 			entries := m.visibleEntries()
-			if supportsQuickLook(runtime.GOOS) && !m.loading && m.err == "" &&
+			if supportsQuickLook(runtime.GOOS) && m.quickLook != quickLookNone && !m.loading && m.err == "" &&
 				m.cursor >= 0 && m.cursor < len(entries) {
 				return m, quickLookCmd(entries[m.cursor].path, m.quickLook)
 			}
@@ -326,9 +412,12 @@ func (m *model) setSort(mode sortMode) {
 }
 
 func (m *model) toggleColumn(id columnID) {
+	if !containsColumn(m.columns, columnName) {
+		m.columns = append([]columnID{columnName}, m.columns...)
+	}
 	for i, current := range m.columns {
 		if current == id {
-			if len(m.columns) > 3 {
+			if id != columnName {
 				m.columns = append(m.columns[:i], m.columns[i+1:]...)
 			}
 			return
@@ -419,14 +508,14 @@ func (m model) View() string {
 	}
 	if m.showHelp {
 		lines = append(lines, fit("Help · lx v"+version, width))
-		lines = append(lines, fit("Move ↑/↓ or j/k · Select click · Open Enter · Parent Backspace", width))
+		lines = append(lines, fit("Move ↑/↓ or j/k · Select click · Open Enter · Parent Backspace · Follow symlink Tab", width))
 		lines = append(lines, fit("Search / type · Backspace edit · Esc clear · arrows navigate", width))
 		lines = append(lines, fit("Sort n name · d date · t type · s size · c creation · m modified · r reverse", width))
 		lines = append(lines, fit("Columns v · Reload Ctrl+R · Summary u", width))
 		lines = append(lines, fit("Close ?/Esc · Quit q", width))
 	}
 	if m.columnsDialog {
-		lines = append(lines, fit("Columns · toggle 1-7 · Enter/Esc done (minimum 3)", width))
+		lines = append(lines, fit("Columns · toggle 1-7 · Enter/Esc done (Name required)", width))
 		for i, id := range availableColumns {
 			marker := "[ ]"
 			if containsColumn(m.columns, id) {
@@ -449,8 +538,8 @@ type columnLayout struct {
 
 func (m model) columnLayout(width int) []columnLayout {
 	columns := m.columns
-	if len(columns) < 3 {
-		columns = defaultConfig().columns
+	if len(columns) == 0 {
+		columns = []columnID{columnName}
 	}
 	gap := 2
 	if width < 5 {
@@ -588,10 +677,15 @@ func (m model) renderEntry(item entry, layout []columnLayout, selected bool) str
 	cells := make([]string, len(layout))
 	for i, column := range layout {
 		if column.id == columnName {
-			if selected {
+			if item.isReturn {
+				cells[i] = fit(item.name, column.width)
+			} else if selected {
 				cells[i] = renderFilenameWithMarkerStyle(item.name, item.isDir, column.width, false)
 			} else {
 				cells[i] = renderFilename(item.name, item.isDir, column.width)
+				if item.isSymlink {
+					cells[i] = symlinkStyle.Render(cells[i])
+				}
 			}
 			continue
 		}
@@ -842,7 +936,7 @@ func (m model) summary(entries []entry) string {
 	directories, files := 0, 0
 	var total int64
 	for _, item := range entries {
-		if item.isParent {
+		if item.isParent || item.isReturn {
 			continue
 		}
 		if item.isDir {
@@ -901,6 +995,8 @@ func quickLookExec(path string, mode quickLookMode) (*exec.Cmd, error) {
 			return nil, fmt.Errorf("locate lx executable: %w", err)
 		}
 		return exec.Command(executable, quickLookHelperFlag, path), nil
+	case quickLookNone:
+		return nil, fmt.Errorf("Quick Look is disabled")
 	default:
 		return nil, fmt.Errorf("unsupported Quick Look mode %q", mode)
 	}

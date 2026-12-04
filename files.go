@@ -29,6 +29,8 @@ type entry struct {
 	hasCreationTime bool
 	isDir           bool
 	isParent        bool
+	isReturn        bool
+	isSymlink       bool
 	rights          string
 	owner           string
 	err             string
@@ -88,19 +90,30 @@ func loadEntries(dir string, computeDirectorySizes bool) ([]entry, error) {
 	for _, item := range items {
 		path := filepath.Join(dir, item.Name())
 		info, infoErr := item.Info()
-		current := entry{name: item.Name(), path: path}
+		current := entry{name: item.Name(), path: path, isSymlink: item.Type()&os.ModeSymlink != 0}
 		if infoErr != nil {
 			current.err = infoErr.Error()
 			entries = append(entries, current)
 			continue
 		}
 
+		current.isSymlink = current.isSymlink || info.Mode()&os.ModeSymlink != 0
 		current.modTime = info.ModTime()
 		current.creationTime, current.hasCreationTime = fileCreationTime(path)
 		current.isDir = info.IsDir()
+		if current.isSymlink {
+			targetInfo, targetErr := os.Stat(path)
+			if targetErr != nil {
+				current.err = targetErr.Error()
+			} else {
+				current.isDir = targetInfo.IsDir()
+			}
+		}
 		current.rights = fileRights(path, info.Mode())
 		current.owner = fileOwner(info)
-		if current.isDir && computeDirectorySizes {
+		if current.isSymlink {
+			current.size = info.Size()
+		} else if current.isDir && computeDirectorySizes {
 			current.size, infoErr = directorySize(path)
 		} else if !current.isDir {
 			current.size = info.Size()
@@ -145,6 +158,9 @@ func sortEntries(entries []entry, mode sortMode, reverse bool) {
 func sortEntriesWithDateSource(entries []entry, mode sortMode, reverse, useCreationTime bool) {
 	sort.SliceStable(entries, func(i, j int) bool {
 		left, right := entries[i], entries[j]
+		if left.isReturn != right.isReturn {
+			return left.isReturn
+		}
 		if left.isParent != right.isParent {
 			return left.isParent
 		}

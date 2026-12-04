@@ -75,6 +75,50 @@ directory-size: true
 	}
 }
 
+func TestLoadConfigTreatsEmptyFilesAsDefaults(t *testing.T) {
+	for _, content := range []string{"", " \n\t  "} {
+		path := filepath.Join(t.TempDir(), "config.yml")
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		config, err := loadConfigFile(path)
+		if err != nil {
+			t.Fatalf("loadConfigFile(%q): %v", content, err)
+		}
+		if !reflect.DeepEqual(config, defaultConfig()) {
+			t.Fatalf("loadConfigFile(%q) = %#v, want defaults %#v", content, config, defaultConfig())
+		}
+	}
+}
+
+func TestLoadConfigAcceptsDisabledQuickLook(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yml")
+	if err := os.WriteFile(path, []byte("quicklook: none\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config, err := loadConfigFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.quickLook != quickLookNone {
+		t.Fatalf("quicklook mode = %q, want %q", config.quickLook, quickLookNone)
+	}
+}
+
+func TestLoadConfigAllowsOnlyNameColumn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yml")
+	if err := os.WriteFile(path, []byte("columns: [name]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config, err := loadConfigFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(config.columns, []columnID{columnName}) {
+		t.Fatalf("columns = %v, want only Name", config.columns)
+	}
+}
+
 func TestLoadConfigRejectsInvalidSettings(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -82,7 +126,7 @@ func TestLoadConfigRejectsInvalidSettings(t *testing.T) {
 	}{
 		{name: "unknown sort", content: "sort:\n  by: newest\n"},
 		{name: "unknown quicklook mode", content: "quicklook: other\n"},
-		{name: "too few columns", content: "columns: [name, size]\n"},
+		{name: "name column required", content: "columns: [size, modified]\n"},
 		{name: "unknown column", content: "columns: [name, size, modified, magic]\n"},
 		{name: "unknown field", content: "other: true\n"},
 	}
@@ -178,13 +222,18 @@ func TestColumnLayoutRespectsOrderAndAvailableWidth(t *testing.T) {
 		entries: []entry{{name: "document.pdf", size: 12, rights: "-rw-r--r--", owner: "alice"}},
 	}
 	if got := len(m.columnLayout(20)); got != 3 {
-		t.Fatalf("columns at width 20 = %d, want minimum 3", got)
+		t.Fatalf("columns at width 20 = %d, want the first 3 configured columns", got)
 	}
 	if got := len(m.columnLayout(40)); got <= 3 {
 		t.Fatalf("columns at width 40 = %d, want additional columns", got)
 	}
 	if got := len(m.columnLayout(100)); got != 7 {
 		t.Fatalf("columns at width 100 = %d, want all 7", got)
+	}
+	for _, columns := range [][]columnID{{columnName}, {columnName, columnSize}} {
+		if got := len((model{columns: columns}).columnLayout(80)); got != len(columns) {
+			t.Errorf("column layout for %v has %d columns", columns, got)
+		}
 	}
 	header := m.renderHeader(m.columnLayout(100))
 	if strings.Index(header, "NAME") > strings.Index(header, "SIZE") ||
@@ -200,7 +249,7 @@ func TestColumnLayoutRespectsOrderAndAvailableWidth(t *testing.T) {
 	}
 }
 
-func TestColumnSelectionIsTemporaryAndKeepsMinimumThree(t *testing.T) {
+func TestColumnSelectionIsTemporaryAndKeepsName(t *testing.T) {
 	m := model{columns: []columnID{columnName, columnSize, columnModified}}
 	updated, _ := m.Update(keyRunes('v'))
 	m = updated.(model)
@@ -214,10 +263,17 @@ func TestColumnSelectionIsTemporaryAndKeepsMinimumThree(t *testing.T) {
 	}
 	updated, _ = m.Update(keyRunes('1'))
 	m = updated.(model)
+	if len(m.columns) != 4 || !containsColumn(m.columns, columnName) {
+		t.Fatalf("column selection removed Name: %v", m.columns)
+	}
 	updated, _ = m.Update(keyRunes('2'))
 	m = updated.(model)
-	if len(m.columns) != 3 || containsColumn(m.columns, columnName) || !containsColumn(m.columns, columnSize) {
-		t.Fatalf("column selection removed below minimum: %v", m.columns)
+	updated, _ = m.Update(keyRunes('3'))
+	m = updated.(model)
+	updated, _ = m.Update(keyRunes('4'))
+	m = updated.(model)
+	if len(m.columns) != 1 || !containsColumn(m.columns, columnName) {
+		t.Fatalf("column selection did not preserve only Name: %v", m.columns)
 	}
 	_, cmd := m.Update(keyRunes('q'))
 	if cmd != nil {

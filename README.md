@@ -14,6 +14,8 @@
 - Shows file dates when available and reports errors for unreadable entries.
 - Opens directories in the browser and asks before opening files with the
   system default application.
+- Displays symbolic links in light blue. Press `Tab` on a link to follow it;
+  the temporary `← return to symlink location` row returns and restores selection.
 - On macOS, press `Space` to preview the selected file or directory in Quick
   Look without leaving `lx`.
 - Filters the current directory live with `/`: plain text matches a
@@ -60,6 +62,7 @@ lx.exe C:\Users\Alice\Documents
 | `↑` / `↓` | Move the selection; also navigate search results |
 | `j` / `k` | Move down / up when not searching |
 | `Enter` | Open a directory, or ask before opening a file |
+| `Tab` | Follow the selected symlink (file links navigate to the target's parent) |
 | `Space` | Preview the selected file or directory in Quick Look (macOS; not while searching) |
 | `Backspace` | Go to the parent directory; while searching, delete the last query character and exit search when empty |
 | `/` | Start a live search in the current directory |
@@ -89,12 +92,9 @@ their errors are shown in the status line when selected.
 directory and file yourself; omitted settings use the defaults shown below.
 Invalid YAML or unsupported values are reported before the TUI starts.
 Explicit `--sort` and `--reverse` flags override their matching config values.
-Quick Look is macOS-only; its backend can be selected with `quicklook`.
+Quick Look is macOS-only; its backend setting is at the end of the example.
 
 ```yaml
-# Quick Look backend: qlmanage or native (defaults to qlmanage).
-quicklook: qlmanage
-
 # sort.by: name, modified, type, or size; sort.date: modified or creation.
 # sort.reverse is a boolean and defaults to false.
 sort:
@@ -102,7 +102,7 @@ sort:
   date: modified
   reverse: false
 
-# Ordered columns; use at least 3 distinct values from:
+# Ordered columns; include name and use distinct values from:
 # name, size, modified, creation, type, rights, owner.
 columns:
   - name
@@ -136,6 +136,10 @@ status:
 # Set enabled to true to show counts and total size; defaults to false.
 summary:
   enabled: false
+
+# Quick Look is macOS-only. Choose qlmanage, native, or none.
+# Defaults to qlmanage; none disables Quick Look.
+quicklook: qlmanage
 ```
 
 The `qlmanage` backend may show a Dock icon and a `[DEBUG]` label, but does not
@@ -147,9 +151,10 @@ panel helper (launched as a separate `lx` process) and may be less reliable on
 some macOS versions.
 
 The available columns are `name`, `size`, `modified`, `creation`, `type`,
-`rights`, and `owner`. The list order is the display order and must contain at
-least three distinct columns. Additional columns are shown when the terminal
-is wide enough; the first three remain visible at narrower widths. `type`
+`rights`, and `owner`. The list order is the display order, must contain
+distinct values, and must include `name`; any number of the other columns may
+be omitted. Additional columns are shown when the terminal is wide enough; the
+first three configured columns remain visible at narrower widths. `type`
 shows `DIR` for directories and a file's extension otherwise. `rights` shows
 the file mode (and `@` for extended attributes on macOS); `owner` shows the
 account name when available.
@@ -178,3 +183,8 @@ the usual recursive sizes when `size` is selected.
 ## Requirements
 
 - Go 1.24 or newer
+
+## Release notes
+
+Major and minor releases use curated entries from `CHANGELOG.md`; patch
+releases use GitHub's automatically generated release notes.

@@ -132,6 +132,189 @@ func TestLoadEntriesCanSkipRecursiveDirectorySizes(t *testing.T) {
 	}
 }
 
+func TestLoadEntriesIdentifiesSymlinksAndDirectoryTargets(t *testing.T) {
+	root := t.TempDir()
+	targetDir := filepath.Join(root, "target")
+	if err := os.Mkdir(targetDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	targetFile := filepath.Join(targetDir, "file.txt")
+	if err := os.WriteFile(targetFile, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dirLink := filepath.Join(root, "directory-link")
+	fileLink := filepath.Join(root, "file-link")
+	if err := os.Symlink(targetDir, dirLink); err != nil {
+		t.Skipf("symlinks are unavailable: %v", err)
+	}
+	if err := os.Symlink(targetFile, fileLink); err != nil {
+		t.Skipf("symlinks are unavailable: %v", err)
+	}
+
+	entries, err := loadEntries(root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		path  string
+		isDir bool
+	}{
+		{path: dirLink, isDir: true},
+		{path: fileLink, isDir: false},
+	} {
+		found := false
+		for _, item := range entries {
+			if item.path == test.path {
+				found = true
+				if !item.isSymlink || item.isDir != test.isDir {
+					t.Errorf("entry %q = symlink %t, directory %t; want symlink true, directory %t",
+						test.path, item.isSymlink, item.isDir, test.isDir)
+				}
+				break
+			}
+		}
+		if !found {
+			t.Errorf("entries do not contain symlink %q", test.path)
+		}
+	}
+}
+
+func TestSymlinkNameUsesItsOwnStyle(t *testing.T) {
+	item := entry{name: "link", isSymlink: true}
+	layout := []columnLayout{{id: columnName, width: 10}}
+	got := (model{}).renderEntry(item, layout, false)
+	want := symlinkStyle.Render(renderFilename(item.name, false, 10))
+	if got != want {
+		t.Fatalf("symlink name = %q, want styled value %q", got, want)
+	}
+}
+
+func TestTabFollowsSymlinksAndReturnRestoresSelection(t *testing.T) {
+	root := t.TempDir()
+	sourceDir := filepath.Join(root, "source")
+	dirTarget := filepath.Join(root, "directory-target")
+	fileTargetDir := filepath.Join(root, "file-target")
+	for _, path := range []string{sourceDir, dirTarget, fileTargetDir} {
+		if err := os.Mkdir(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	targetFile := filepath.Join(fileTargetDir, "file.txt")
+	if err := os.WriteFile(targetFile, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dirLink := filepath.Join(sourceDir, "directory-link")
+	fileLink := filepath.Join(sourceDir, "file-link")
+	if err := os.Symlink(dirTarget, dirLink); err != nil {
+		t.Skipf("symlinks are unavailable: %v", err)
+	}
+	if err := os.Symlink(targetFile, fileLink); err != nil {
+		t.Skipf("symlinks are unavailable: %v", err)
+	}
+
+	for _, test := range []struct {
+		linkPath   string
+		targetPath string
+	}{
+		{linkPath: dirLink, targetPath: dirTarget},
+		{linkPath: fileLink, targetPath: fileTargetDir},
+	} {
+		resolvedTarget, err := filepath.EvalSymlinks(test.targetPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries, err := loadEntries(sourceDir, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := model{dir: sourceDir, columns: []columnID{columnName}, entries: entries}
+		for i, item := range m.entries {
+			if item.path == test.linkPath {
+				m.cursor = i
+				break
+			}
+		}
+
+		updated, command := m.Update(tea.KeyMsg{Type: tea.KeyTab})
+		m = updated.(model)
+		if command == nil || m.dir != resolvedTarget {
+			t.Fatalf("Tab navigated to %q with command %t, want %q", m.dir, command != nil, resolvedTarget)
+		}
+		loaded := command().(loadedMsg)
+		updated, _ = m.Update(loaded)
+		m = updated.(model)
+		if len(m.entries) < 2 || !m.entries[0].isReturn ||
+			m.entries[0].name != "← return to symlink location" || !m.entries[1].isParent {
+			t.Fatalf("return row is not first in %q: %#v", m.dir, m.entries)
+		}
+
+		updated, command = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		m = updated.(model)
+		if command == nil || m.dir != sourceDir || m.returnTargetDir != "" {
+			t.Fatalf("return entry did not navigate back and clear: %#v", m)
+		}
+		loaded = command().(loadedMsg)
+		updated, _ = m.Update(loaded)
+		m = updated.(model)
+		if m.cursor >= len(m.entries) || m.entries[m.cursor].path != test.linkPath {
+			t.Fatalf("return did not restore symlink selection: cursor %d, entries %#v", m.cursor, m.entries)
+		}
+	}
+}
+
+func TestTabSymlinkReturnRowDisappearsAfterNavigatingElsewhere(t *testing.T) {
+	root := t.TempDir()
+	sourceDir := filepath.Join(root, "source")
+	targetDir := filepath.Join(root, "target")
+	childDir := filepath.Join(targetDir, "child")
+	for _, path := range []string{sourceDir, targetDir, childDir} {
+		if err := os.Mkdir(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(sourceDir, "link")
+	if err := os.Symlink(targetDir, link); err != nil {
+		t.Skipf("symlinks are unavailable: %v", err)
+	}
+	resolvedChild, err := filepath.EvalSymlinks(childDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := loadEntries(sourceDir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := model{dir: sourceDir, columns: []columnID{columnName}, entries: entries}
+	for i, item := range m.entries {
+		if item.path == link {
+			m.cursor = i
+			break
+		}
+	}
+	updated, command := m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m = updated.(model)
+	updated, _ = m.Update(command().(loadedMsg))
+	m = updated.(model)
+	for i, item := range m.entries {
+		if item.path == resolvedChild {
+			m.cursor = i
+			break
+		}
+	}
+	updated, command = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(model)
+	if command == nil || m.dir != resolvedChild || m.returnTargetDir != "" {
+		t.Fatalf("navigating elsewhere retained the return destination: %#v", m)
+	}
+	updated, _ = m.Update(command().(loadedMsg))
+	m = updated.(model)
+	for _, item := range m.entries {
+		if item.isReturn {
+			t.Fatal("return row remained after navigating elsewhere")
+		}
+	}
+}
+
 func TestFilterEntriesUsesSubstringAndCaseInsensitiveGlobs(t *testing.T) {
 	entries := []entry{
 		{name: "Report.PDF", size: 12},

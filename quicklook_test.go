@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 func TestQuickLookIsAvailableOnlyOnMacOS(t *testing.T) {
@@ -58,6 +60,23 @@ func TestQuickLookCommandDefaultsToQLManage(t *testing.T) {
 	}
 	if want := []string{"qlmanage", "-p", "/tmp/file.txt"}; !reflect.DeepEqual(command.Args, want) {
 		t.Fatalf("default quickLookExec args = %q, want %q", command.Args, want)
+	}
+}
+
+func TestDisabledQuickLookCannotBeExecuted(t *testing.T) {
+	if _, err := quickLookExec("/tmp/file.txt", quickLookNone); err == nil {
+		t.Fatal("quickLookExec accepted the disabled mode")
+	}
+}
+
+func TestDisabledQuickLookDoesNotPreviewOnSpace(t *testing.T) {
+	m := model{
+		quickLook: quickLookNone,
+		entries:   []entry{{name: "preview.pdf", path: "/tmp/preview.pdf"}},
+	}
+	updated, command := m.Update(tea.KeyMsg{Type: tea.KeySpace})
+	if command != nil || updated.(model).err != "" {
+		t.Fatal("Space started Quick Look or reported an error when Quick Look is disabled")
 	}
 }
 

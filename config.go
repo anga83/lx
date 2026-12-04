@@ -27,6 +27,7 @@ const (
 const (
 	quickLookQLManage quickLookMode = "qlmanage"
 	quickLookNative   quickLookMode = "native"
+	quickLookNone     quickLookMode = "none"
 )
 
 var availableColumns = []columnID{
@@ -96,6 +97,9 @@ func loadConfigFile(path string) (appConfig, error) {
 	if err != nil {
 		return appConfig{}, fmt.Errorf("read config %s: %w", path, err)
 	}
+	if strings.TrimSpace(string(data)) == "" {
+		return config, nil
+	}
 	var raw configFile
 	decoder := yaml.NewDecoder(strings.NewReader(string(data)))
 	decoder.KnownFields(true)
@@ -105,10 +109,10 @@ func loadConfigFile(path string) (appConfig, error) {
 
 	if raw.QuickLook != nil {
 		switch quickLookMode(*raw.QuickLook) {
-		case quickLookQLManage, quickLookNative:
+		case quickLookQLManage, quickLookNative, quickLookNone:
 			config.quickLook = quickLookMode(*raw.QuickLook)
 		default:
-			return appConfig{}, fmt.Errorf("config %s: quicklook must be qlmanage or native", path)
+			return appConfig{}, fmt.Errorf("config %s: quicklook must be qlmanage, native, or none", path)
 		}
 	}
 	if raw.Sort.By != nil {
@@ -132,8 +136,8 @@ func loadConfigFile(path string) (appConfig, error) {
 		config.reverse = *raw.Sort.Reverse
 	}
 	if raw.Columns != nil {
-		if len(raw.Columns) < 3 {
-			return appConfig{}, fmt.Errorf("config %s: columns must contain at least three columns", path)
+		if len(raw.Columns) == 0 {
+			return appConfig{}, fmt.Errorf("config %s: columns must include name", path)
 		}
 		config.columns = make([]columnID, 0, len(raw.Columns))
 		seen := make(map[columnID]bool, len(raw.Columns))
@@ -147,6 +151,9 @@ func loadConfigFile(path string) (appConfig, error) {
 			}
 			seen[id] = true
 			config.columns = append(config.columns, id)
+		}
+		if !seen[columnName] {
+			return appConfig{}, fmt.Errorf("config %s: columns must include name", path)
 		}
 	}
 	if raw.Status != nil {
