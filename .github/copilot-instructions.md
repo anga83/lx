@@ -8,7 +8,7 @@
 - Run one test: `go test -run '^TestSortEntriesModesAndReverse$' .` (replace the test name as needed; `-run` also accepts slash-separated subtest names).
 - Static checks: `go vet ./...`. There is no repository-specific lint configuration.
 
-The module requires Go 1.24 or newer. `DEVELOPMENT.md` documents the native macOS Quick Look helper and release process. The release workflow cross-builds macOS arm64, Linux amd64, and Linux arm64 binaries; keep the source version in `main.go` aligned with the manual release workflow's default tag when preparing a release.
+The module requires Go 1.24 or newer. `DEVELOPMENT.md` documents the native macOS Quick Look helper and release process. The release workflow cross-builds macOS arm64, Linux amd64/arm64, and Windows amd64/arm64 binaries. Release builds set `main.version` from the selected tag; the value in `main.go` is the fallback for ordinary builds.
 
 ## Architecture
 
@@ -16,7 +16,7 @@ The module requires Go 1.24 or newer. `DEVELOPMENT.md` documents the native macO
 
 The UI follows Bubble Tea's model/update/view flow. `model.Update` handles keyboard and mouse input and returns commands for asynchronous work; `model.View` renders state. Directory loads run through `loadEntries` in `files.go` and return `loadedMsg` values; the message carries its directory so results from a previous navigation target are ignored. Search keeps the loaded entries intact and renders a filtered view. Sorting and entry metadata live in `files.go`; column formatting, layout, and status rendering live in `ui.go`.
 
-`config.go` owns defaults and YAML parsing for `~/.config/lx/config.yml`. It validates known fields and supported values before the TUI starts. CLI `--sort` and `--reverse` override their matching settings only when explicitly passed. The ordered columns and status items are configuration-driven; consult `README.md` for the supported values and behavior.
+`config.go` owns defaults and YAML parsing for `~/.config/lx/config.yml` (also `%USERPROFILE%\\.config\\lx\\config.yml` on Windows). It validates known fields and supported values before the TUI starts. CLI `--sort` and `--reverse` override their matching settings only when explicitly passed. The ordered columns and status items are configuration-driven; consult `README.md` for the supported values and behavior.
 
 Platform-specific behavior is separated with Go build tags. `quicklook_helper_darwin.go` implements the internal native macOS Quick Look helper, while `quicklook_helper_other.go` provides the non-macOS stub. `xattr_unix.go` and `xattr_other.go` similarly provide platform-specific extended-attribute support. Native Quick Look is experimental; `qlmanage` remains the default backend.
 
