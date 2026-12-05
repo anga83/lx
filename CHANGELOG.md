@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.2] - 2026-12-06
+
+### Added
+
+- Support an `ignored_entries` list in the configuration file to hide files
+  and directories by exact name from the list view and `--print`. Ignored
+  entries still count toward directory sizes and the summary.
+
 ## [1.4.1] - 2026-12-05
 
 ### Added

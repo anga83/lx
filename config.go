@@ -43,6 +43,7 @@ type appConfig struct {
 	showSummary           bool
 	disableDirectorySizes bool
 	quickLook             quickLookMode
+	ignoredEntries        []string
 }
 
 type configFile struct {
@@ -58,6 +59,7 @@ type configFile struct {
 	Summary struct {
 		Enabled *bool `yaml:"enabled"`
 	} `yaml:"summary"`
+	IgnoredEntries []string `yaml:"ignored_entries"`
 }
 
 func defaultConfig() appConfig {
@@ -166,6 +168,17 @@ func loadConfigFile(path string) (appConfig, error) {
 	if raw.DirectorySize != nil {
 		config.disableDirectorySizes = !*raw.DirectorySize
 	}
+	// An empty ignored_entries list is ignored, so only non-empty lists are stored.
+	for _, value := range raw.IgnoredEntries {
+		name := strings.TrimSpace(value)
+		if name == "" {
+			return appConfig{}, fmt.Errorf("config %s: ignored_entries must not contain empty names", path)
+		}
+		if strings.ContainsAny(name, `*?[]/\`) {
+			return appConfig{}, fmt.Errorf("config %s: ignored_entries only supports plain file or directory names, without wildcards or paths: %q", path, value)
+		}
+		config.ignoredEntries = append(config.ignoredEntries, name)
+	}
 	return config, nil
 }
 
@@ -176,4 +189,15 @@ func isColumn(id columnID) bool {
 		}
 	}
 	return false
+}
+
+func ignoredEntrySet(names []string) map[string]bool {
+	if len(names) == 0 {
+		return nil
+	}
+	set := make(map[string]bool, len(names))
+	for _, name := range names {
+		set[name] = true
+	}
+	return set
 }

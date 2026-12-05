@@ -38,7 +38,7 @@ func runPrintMode(dir string, config appConfig, out io.Writer) error {
 		return err
 	}
 	for _, item := range entries {
-		if item.isParent || item.isReturn {
+		if item.isParent || item.isReturn || model.ignoredEntries[item.name] {
 			continue
 		}
 		if _, err := fmt.Fprintln(out, model.renderEntry(item, layout, false)); err != nil {

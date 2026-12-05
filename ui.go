@@ -38,6 +38,7 @@ type model struct {
 	openPrompt            bool
 	openPromptPath        string
 	openPromptName        string
+	ignoredEntries        map[string]bool
 	returnTargetDir       string
 	returnFromDir         string
 	returnSymlinkPath     string
@@ -95,6 +96,7 @@ func newModelWithConfig(dir string, config appConfig) model {
 		status: append([]string{}, config.status...), showSummary: config.showSummary,
 		disableDirectorySizes: config.disableDirectorySizes,
 		quickLook:             config.quickLook,
+		ignoredEntries:        ignoredEntrySet(config.ignoredEntries),
 		loading:               true, err: initialErr,
 	}
 }
@@ -257,7 +259,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.searchActive = false
 					m.filteredEntries = nil
 				} else {
-					m.filteredEntries = filterEntries(m.entries, m.searchQuery)
+					m.setSearchQuery(m.searchQuery)
+					return m, nil
 				}
 				m.cursor, m.offset = 0, 0
 				return m, nil
@@ -392,11 +395,38 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *model) setSearchQuery(query string) {
 	m.searchQuery = query
-	m.filteredEntries = filterEntries(m.entries, query)
+	m.filteredEntries = m.applyIgnoreFilter(filterEntries(m.entries, query))
 	m.cursor, m.offset = 0, 0
 }
 
 func (m model) visibleEntries() []entry {
+	if m.searchQuery != "" {
+		return m.filteredEntries
+	}
+	return m.applyIgnoreFilter(m.entries)
+}
+
+// applyIgnoreFilter hides configured entries from the list view only; they
+// remain in m.entries so sizes and the summary still include them. The parent
+// row and the symlink return row are never hidden.
+func (m model) applyIgnoreFilter(entries []entry) []entry {
+	if len(m.ignoredEntries) == 0 {
+		return entries
+	}
+	kept := make([]entry, 0, len(entries))
+	for _, item := range entries {
+		if m.ignoredEntries[item.name] && !item.isParent && !item.isReturn {
+			continue
+		}
+		kept = append(kept, item)
+	}
+	return kept
+}
+
+// summaryEntries mirrors the summary's existing semantics: it covers all
+// loaded entries, or the search results when a search is active. Ignored
+// entries are still counted here.
+func (m model) summaryEntries() []entry {
 	if m.searchQuery == "" {
 		return m.entries
 	}
@@ -492,7 +522,7 @@ func (m model) View() string {
 	}
 
 	if m.showSummary && !m.loading && m.err == "" {
-		lines = append(lines, m.summary(entries))
+		lines = append(lines, m.summary(m.summaryEntries()))
 	}
 	lines = append(lines, "")
 	status := m.footer(width)

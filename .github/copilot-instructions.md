@@ -28,3 +28,9 @@ Platform-specific behavior is separated with Go build tags. `quicklook_helper_da
 - Keep platform implementations paired with complementary build constraints so the package builds on both Darwin and non-Darwin targets.
 - UI columns, status actions, and their display order are configurable; interactive column/date/summary changes are temporary and are not written back to the config file.
 - Tests use Go's standard `testing` package and are colocated in `*_test.go` files. Platform-specific tests use the same build tags as the implementation they exercise.
+- Push to GitHub only when `main.version` in `main.go` has been bumped and the
+  corresponding tagged release can build. Prepare a release by bumping the
+  version in `main.go`, dating the new `CHANGELOG.md` section, and aligning the
+  default manual-dispatch tag in `.github/workflows/release.yml`; then commit
+  as `Release vX.Y.Z` and push the commit plus an annotated `vX.Y.Z` tag (the
+  tag push triggers the release workflow). Do not push unreleased work.

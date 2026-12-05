@@ -23,6 +23,8 @@
   filenames case-insensitively.
 - Prints a non-interactive directory listing with `--print` (or `-p`) when you
   want the column view without starting the browser, for example in scripts.
+- Hides configured files and directories such as `.DS_Store` via
+  `ignored_entries` in the configuration file.
 
 ## Build and run
 
@@ -116,6 +118,14 @@ columns:
 # Defaults to true; when omitted or true, sizes are loaded only if Size is selected.
 directory-size: true
 
+# Hide files or directories from the list view by exact name only.
+# No wildcards and no paths, just full file or directory names with their
+# extension. An empty list shows everything. Ignored entries still count
+# toward directory sizes and the summary. For example, to hide the
+# macOS .DS_Store files:
+# ignored_entries:
+#   - .DS_Store
+
 # Ordered status actions and literal text/separators. Available actions:
 # search, sort, date, reverse, open, parent, help, quit,
 # columns, reload, summary.
@@ -168,6 +178,13 @@ The `status` list is also ordered. Its special entries are `search`, `sort`,
 text can be inserted. This changes the status-line display only, not the
 actual keyboard shortcuts. The default status line does not include `columns`,
 `reload`, or `summary`. Set `status: []` to hide the default status text.
+
+The `ignored_entries` list hides matching files and directories from the list
+view and from `--print`; you cannot navigate into an ignored directory. Only
+plain, complete file or directory names are supported — no wildcards and no
+absolute or relative paths — and an empty list disables the feature. Ignored
+entries remain part of the loaded directory: recursive directory sizes, the
+summary counts, and the summary total size are unaffected.
 
 When `summary.enabled` is `true`, `lx` shows direct directory/file counts and
 the total size above the status line. With a search active, the summary covers
