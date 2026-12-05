@@ -21,6 +21,8 @@
 - Filters the current directory live with `/`: plain text matches a
   case-insensitive substring, while glob patterns such as `*.pdf` match
   filenames case-insensitively.
+- Prints a non-interactive directory listing with `--print` (or `-p`) when you
+  want the column view without starting the browser, for example in scripts.
 
 ## Build and run
 
@@ -50,6 +52,7 @@ lx.exe C:\Users\Alice\Documents
 
 | Flag | Description |
 | --- | --- |
+| `-p`, `--print` | Print the directory listing non-interactively and exit |
 | `--sort <mode>` | Initial sort: `name`, `modified`, `type`, or `size` (overrides `sort.by`) |
 | `--reverse` | Reverse the selected sort's default direction (overrides `sort.reverse`) |
 | `-v`, `--version` | Print the version and exit |

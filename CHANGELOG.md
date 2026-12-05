@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.1] - 2026-12-05
+
+### Added
+
+- Support `--print` (or `-p`) to print a single non-interactive directory
+  listing with the configured column view and exit, without the parent row,
+  summary, or command footer.
+
 ## [1.4.0] - 2026-12-04
 
 ### Added

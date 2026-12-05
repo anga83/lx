@@ -8,7 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-var version = "1.4.0"
+var version = "1.4.1"
 
 const quickLookHelperFlag = "--internal-quicklook-helper"
 
@@ -23,6 +23,9 @@ func main() {
 
 	sortFlag := flag.String("sort", "", "initial sort: name, modified, type, or size (overrides config)")
 	reverseFlag := flag.Bool("reverse", false, "reverse the selected sort's default direction (overrides config)")
+	printFlag := false
+	flag.BoolVar(&printFlag, "p", false, "")
+	flag.BoolVar(&printFlag, "print", false, "")
 	showVersion := false
 	flag.BoolVar(&showVersion, "v", false, "")
 	flag.BoolVar(&showVersion, "version", false, "")
@@ -30,6 +33,7 @@ func main() {
 		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [flags] [directory]\n\n", os.Args[0])
 		fmt.Fprintln(flag.CommandLine.Output(), "Options:")
 		fmt.Fprintln(flag.CommandLine.Output(), "  -v, --version      Print version and exit")
+		fmt.Fprintln(flag.CommandLine.Output(), "  -p, --print        Print the directory listing non-interactively and exit")
 		fmt.Fprintln(flag.CommandLine.Output(), "  --sort <mode>      Initial sort: name, modified, type, or size (overrides config)")
 		fmt.Fprintln(flag.CommandLine.Output(), "  --reverse          Reverse the selected sort's default direction (overrides config)")
 		fmt.Fprintln(flag.CommandLine.Output(), "  -h, --help         Show command-line help")
@@ -69,6 +73,14 @@ func main() {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "lx: %v\n", err)
 		os.Exit(2)
+	}
+
+	if printFlag {
+		if err := runPrintMode(dir, config, os.Stdout); err != nil {
+			fmt.Fprintf(os.Stderr, "lx: %v\n", err)
+			os.Exit(1)
+		}
+		return
 	}
 
 	program := tea.NewProgram(newModelWithConfig(dir, config), tea.WithAltScreen(), tea.WithMouseCellMotion())
