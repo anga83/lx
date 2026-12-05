@@ -25,6 +25,9 @@
   want the column view without starting the browser, for example in scripts.
 - Hides configured files and directories such as `.DS_Store` via
   `ignored_entries` in the configuration file.
+- Renders the Creation and Modified columns with a configurable
+  `date-format` (for example `DD.MM.YYYY HH:mm`) and optional
+  `relative-format` labels for today and yesterday.
 
 ## Build and run
 
@@ -92,12 +95,15 @@ their errors are shown in the status line when selected.
 
 ## Configuration
 
+`lx` works out of the box and needs no configuration file; you only need one
+if you want to override the defaults permanently. Temporary changes to the
+columns and sorting are available at any time without a configuration file.
+
 `lx` reads `~/.config/lx/config.yml` on macOS and Linux, or
 `%USERPROFILE%\.config\lx\config.yml` on Windows, if it exists. Create the
 directory and file yourself; omitted settings use the defaults shown below.
 Invalid YAML or unsupported values are reported before the TUI starts.
 Explicit `--sort` and `--reverse` flags override their matching config values.
-Quick Look is macOS-only; its backend setting is at the end of the example.
 
 ```yaml
 # sort.by: name, modified, type, or size; sort.date: modified or creation.
@@ -125,6 +131,19 @@ directory-size: true
 # macOS .DS_Store files:
 # ignored_entries:
 #   - .DS_Store
+
+# Custom date format for the Creation and Modified columns, written in the
+# common pattern notation: e.g. yyyy-MM-dd HH:mm (default), DD.MM.YYYY HH:mm,
+# EEEE, MMMM d, yyyy, or M/d/yy h:mm a. Patterns are matched
+# case-insensitively except for M (month), m (minute), and S (fraction of
+# second). Invalid patterns silently fall back to the default format.
+date-format: yyyy-MM-dd HH:mm
+
+# Set true to render dates from today and yesterday as "Today, 05:06" and
+# "Yesterday, 05:06", like the macOS Finder. When the configured date format
+# contains an "a" field, the relative times use AM/PM instead of the 24-hour
+# clock. Defaults to false.
+relative-format: false
 
 # Ordered status actions and literal text/separators. Available actions:
 # search, sort, date, reverse, open, parent, help, quit,
@@ -172,6 +191,24 @@ shows `DIR` for directories and a file's extension otherwise. `rights` shows
 the file mode (and `@` for extended attributes on macOS); `owner` shows the
 account name when available.
 
+The `date-format` setting customizes how the `modified` and `creation` columns
+render dates. Supported pattern fields are `yyyy`/`yy` (year), `MMMM`/`MMM`/
+`MM`/`M` (month name, short name, 2-digit, numeric), `EEEE`/`EEE` (weekday
+name/short), `dd`/`d` (day), `HH`/`hh`/`h` (hour), `mm`/`m` (minutes),
+`ss`/`s` (seconds), `a` (AM/PM), `SSS` (milliseconds), `zzz` (time zone
+abbreviation), and `XXX` (offset such as `+01:00`). Hour fields render the
+24-hour clock unless the pattern also contains an `a` field, which selects the
+12-hour clock. Literal text can be written directly or quoted with single
+quotes (`'at'`); an unterminated quote or a pattern without any date or time
+field is invalid and silently uses the default format. A configured format is
+rendered as specified regardless of the column width and may be truncated on
+narrow terminals.
+
+With `relative-format` enabled, files and directories dated today or yesterday
+show `Today, 05:06` and `Yesterday, 05:06` (or `Today, 5:06 AM` when the
+configured date format contains an `a` field); all other dates keep the
+configured or default format. Relative labels use the local calendar day.
+
 The `status` list is also ordered. Its special entries are `search`, `sort`,
 `date`, `reverse`, `open`, `parent`, `help`, `quit`, `columns`, `reload`, and
 `summary`; any other string is rendered literally, so custom separators and
@@ -193,18 +230,11 @@ the sizes of the visible entries. Press `u` during a session to temporarily
 toggle the summary; changes to the summary, columns, sorting, and date source
 are not saved when quitting.
 
-Recursive directory sizes are loaded only while the `size` column is selected.
-When it is hidden, directory sizes are not computed (and directories sort as
-size zero if sorting by size). Set `directory-size: false` to disable recursive
-directory sizing even when the column is selected; directory Size cells then
-show `-`. File sizes are always available. The default is `true`, preserving
-the usual recursive sizes when `size` is selected.
+Recursive directory sizes are loaded only while the `size` column is selected;
+when it is hidden, directories sort as size zero if sorting by size. With
+`directory-size: false`, directory Size cells show `-` even when the column is
+selected. File sizes are always available.
 
 ## Requirements
 
 - Go 1.24 or newer
-
-## Release notes
-
-Major and minor releases use curated entries from `CHANGELOG.md`; patch
-releases use GitHub's automatically generated release notes.

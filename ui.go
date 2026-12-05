@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -39,6 +40,9 @@ type model struct {
 	openPromptPath        string
 	openPromptName        string
 	ignoredEntries        map[string]bool
+	dateFormat            *compiledDateFormat
+	relativeFormat        bool
+	relativeTimeFormat    *compiledDateFormat
 	returnTargetDir       string
 	returnFromDir         string
 	returnSymlinkPath     string
@@ -90,6 +94,7 @@ func newModelWithConfig(dir string, config appConfig) model {
 		initialErr = err.Error()
 		absolute = dir
 	}
+	dateFormat := compileDateFormat(config.dateFormat)
 	return model{
 		dir: absolute, mode: config.mode, reverse: config.reverse,
 		useCreationTime: config.useCreationTime, columns: append([]columnID(nil), config.columns...),
@@ -97,6 +102,9 @@ func newModelWithConfig(dir string, config appConfig) model {
 		disableDirectorySizes: config.disableDirectorySizes,
 		quickLook:             config.quickLook,
 		ignoredEntries:        ignoredEntrySet(config.ignoredEntries),
+		dateFormat:            dateFormat,
+		relativeFormat:        config.relativeFormat,
+		relativeTimeFormat:    relativeTimeFormatter(dateFormat),
 		loading:               true, err: initialErr,
 	}
 }
@@ -662,6 +670,15 @@ func preferredColumnWidth(m model, id columnID) int {
 		capWidth = 10
 	case columnModified, columnCreation:
 		capWidth = 16
+		if m.dateFormat != nil {
+			// A configured format renders at a fixed width; allow the column
+			// to grow to the format's widest realistic value.
+			sample := dateSampleTime()
+			capWidth = max(capWidth, runewidth.StringWidth(m.dateFormat.format(sample))+2)
+			if m.relativeFormat && m.relativeTimeFormat != nil {
+				capWidth = max(capWidth, runewidth.StringWidth("Yesterday, "+m.relativeTimeFormat.format(sample))+2)
+			}
+		}
 	case columnType:
 		capWidth = 12
 	case columnRights:
@@ -749,7 +766,7 @@ func (m model) columnValue(item entry, id columnID, width int) string {
 		if !available {
 			return "—"
 		}
-		return date.Format(dateFormatForWidth(width))
+		return m.formatDateColumn(date, width)
 	case columnType:
 		if item.isDir {
 			return "DIR"
@@ -819,6 +836,21 @@ func containsColumn(columns []columnID, id columnID) bool {
 		}
 	}
 	return false
+}
+
+// formatDateColumn renders a date value: relative labels for today and
+// yesterday when enabled, otherwise the configured or width-adaptive default
+// date format.
+func (m model) formatDateColumn(date time.Time, width int) string {
+	if m.relativeFormat && m.relativeTimeFormat != nil {
+		if label, ok := relativeDateLabel(date, m.relativeTimeFormat); ok {
+			return label
+		}
+	}
+	if m.dateFormat != nil {
+		return m.dateFormat.format(date)
+	}
+	return date.Format(dateFormatForWidth(width))
 }
 
 func dateFormatForWidth(width int) string {

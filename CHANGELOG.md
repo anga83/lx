@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.4.3] - 2026-12-06
+
+### Added
+
+- Make the Creation and Modified date columns configurable with `date-format`
+  using common pattern notation (for example `DD.MM.YYYY HH:mm` or
+  `M/d/yy h:mm a`). Patterns are matched case-insensitively except for
+  `M`/`m` and `S`/`s`; invalid patterns silently use the default format.
+- Add `relative-format` to render dates from today and yesterday as
+  `Today, 05:06` and `Yesterday, 05:06`, using AM/PM when the configured
+  date format contains an `a` field.
+
 ## [1.4.2] - 2026-12-06
 
 ### Added

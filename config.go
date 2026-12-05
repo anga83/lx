@@ -44,6 +44,8 @@ type appConfig struct {
 	disableDirectorySizes bool
 	quickLook             quickLookMode
 	ignoredEntries        []string
+	dateFormat            string
+	relativeFormat        bool
 }
 
 type configFile struct {
@@ -60,6 +62,8 @@ type configFile struct {
 		Enabled *bool `yaml:"enabled"`
 	} `yaml:"summary"`
 	IgnoredEntries []string `yaml:"ignored_entries"`
+	DateFormat     *string  `yaml:"date-format"`
+	RelativeFormat *bool    `yaml:"relative-format"`
 }
 
 func defaultConfig() appConfig {
@@ -178,6 +182,12 @@ func loadConfigFile(path string) (appConfig, error) {
 			return appConfig{}, fmt.Errorf("config %s: ignored_entries only supports plain file or directory names, without wildcards or paths: %q", path, value)
 		}
 		config.ignoredEntries = append(config.ignoredEntries, name)
+	}
+	if raw.DateFormat != nil {
+		config.dateFormat = strings.TrimSpace(*raw.DateFormat)
+	}
+	if raw.RelativeFormat != nil {
+		config.relativeFormat = *raw.RelativeFormat
 	}
 	return config, nil
 }
