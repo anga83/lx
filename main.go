@@ -11,7 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-var version = "1.4.5"
+var version = "1.5.0"
 
 const quickLookHelperFlag = "--internal-quicklook-helper"
 
