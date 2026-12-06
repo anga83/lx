@@ -4,6 +4,11 @@
 
 ### Added
 
+- Copy the selected entry to the clipboard: `y` copies the full path, `Y`
+  copies only the name. Uses `pbcopy`, `wl-copy`, `xclip`, `xsel`, or `clip`
+  when available and falls back to the OSC 52 escape sequence, which also
+  works in SSH sessions. The status line confirms the copy for two seconds,
+  and a `copy` status-bar item is available for custom configurations.
 - Provide `install.sh`, linked in the README as a one-line install command.
   It picks the latest release for the running platform (macOS/Linux,
   amd64/arm64), verifies the SHA-256 checksum, updates an existing

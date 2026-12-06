@@ -47,6 +47,8 @@ type model struct {
 	returnFromDir         string
 	returnSymlinkPath     string
 	selectAfterLoad       string
+	flash                 string
+	flashSeq              int
 	err                   string
 }
 
@@ -65,6 +67,10 @@ type openResultMsg struct {
 
 type quickLookResultMsg struct {
 	err error
+}
+
+type flashClearMsg struct {
+	seq int
 }
 
 var (
@@ -208,6 +214,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case quickLookResultMsg:
 		if msg.err != nil {
 			m.err = "Could not preview with Quick Look: " + msg.err.Error()
+		}
+	case clipboardResultMsg:
+		if msg.err != nil {
+			m.flash = "Could not copy " + msg.label + ": " + msg.err.Error()
+		} else {
+			m.flash = "Copied " + msg.label + " to clipboard"
+		}
+		m.flashSeq++
+		return m, flashClearCmd(m.flashSeq)
+	case flashClearMsg:
+		if msg.seq == m.flashSeq {
+			m.flash = ""
 		}
 	case tea.MouseMsg:
 		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft && !m.loading && m.err == "" {
@@ -399,6 +417,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "u":
 			m.showSummary = !m.showSummary
 			m.keepCursorVisible()
+		case "y", "Y":
+			entries := m.visibleEntries()
+			if m.loading || m.err != "" || m.cursor >= len(entries) {
+				return m, nil
+			}
+			text, label := copySelection(entries[m.cursor], msg.String() == "Y")
+			return m, copyEntryCmd(text, label)
 		case "esc", "escape":
 			if m.showHelp {
 				m.showHelp = false
@@ -548,6 +573,9 @@ func (m model) View() string {
 	if entries := m.visibleEntries(); m.cursor < len(entries) && entries[m.cursor].err != "" {
 		status = "Error: " + entries[m.cursor].err
 	}
+	if m.flash != "" && !m.searchActive {
+		status = m.flash
+	}
 	if m.showHelp {
 		lines = append(lines, m.helpLines(width)...)
 	}
@@ -596,6 +624,8 @@ func (m model) helpSections() []helpSection {
 			{"Backspace", "parent"},
 			{"Tab", "follow link"},
 			{"click", "select"},
+			{"y", "copy path"},
+			{"Y", "copy name"},
 		}},
 		{label: "Search", pairs: []helpPair{
 			{"/", "filter"},
@@ -639,7 +669,7 @@ func (m model) helpLines(width int) []string {
 			fit("Move ↑/↓ or j/k · Select click · Open Enter · Parent Backspace · Follow symlink Tab", width),
 			fit("Search / type · Backspace edit · Esc clear · arrows navigate", width),
 			fit("Sort n name · d date · t type · s size · c creation · m modified · r reverse", width),
-			fit("Columns v · Reload Ctrl+R · Summary u", width),
+			fit("Columns v · Reload Ctrl+R · Summary u · Copy y path · Y name", width),
 			fit("Close ?/Esc · Quit q", width),
 		}
 	}
@@ -1125,6 +1155,11 @@ func statusItemLabel(item string, width int) string {
 			return "Summary u"
 		}
 		return "u"
+	case "copy":
+		if width >= 38 {
+			return "y copy path"
+		}
+		return "y"
 	default:
 		return item
 	}
@@ -1163,6 +1198,24 @@ func openFileCmd(path string) tea.Cmd {
 		command := openFileExec(path, runtime.GOOS)
 		return openResultMsg{err: command.Start()}
 	}
+}
+
+// copySelection returns the clipboard text and its status-line label for the
+// selected entry: the full path by default, the bare name with Shift+Y.
+func copySelection(item entry, nameOnly bool) (string, string) {
+	if nameOnly {
+		return item.name, "name"
+	}
+	return item.path, "path"
+}
+
+// flashClearCmd hides the status-line confirmation two seconds after it
+// appeared; a newer flash supersedes the pending clear via its sequence
+// number.
+func flashClearCmd(seq int) tea.Cmd {
+	return tea.Tick(2*time.Second, func(time.Time) tea.Msg {
+		return flashClearMsg{seq: seq}
+	})
 }
 
 func openFileExec(path, goos string) *exec.Cmd {

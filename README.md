@@ -14,6 +14,9 @@
 - Shows file dates when available and reports errors for unreadable entries.
 - Opens directories in the browser and asks before opening files with the
   system default application.
+- Copies the selected entry's full path with `y`, or just its name with `Y`,
+  to the clipboard (`pbcopy`, `wl-copy`, `xclip`, `xsel`, or `clip`; falls
+  back to the OSC 52 escape sequence, which also works over SSH).
 - Displays symbolic links in light blue. Press `Tab` on a link to follow it;
   the temporary `← return to symlink location` row returns and restores selection.
 - On macOS, press `Space` to preview the selected file or directory in Quick
@@ -99,6 +102,7 @@ lx.exe C:\Users\Alice\Documents
 | `j` / `k` | Move down / up when not searching |
 | `Enter` | Open a directory, or ask before opening a file |
 | `Tab` | Follow the selected symlink (file links navigate to the target's parent) |
+| `y` / `Y` | Copy the selected entry's full path / name to the clipboard |
 | `Space` | Preview the selected file or directory in Quick Look (macOS; not while searching) |
 | `Backspace` | Go to the parent directory; while searching, delete the last query character and exit search when empty |
 | `/` | Start a live search in the current directory |
@@ -175,7 +179,7 @@ relative-format: false
 
 # Ordered status actions and literal text/separators. Available actions:
 # search, sort, date, reverse, open, parent, help, quit,
-# columns, reload, summary.
+# columns, reload, summary, copy.
 status:
   - search
   - " · "
