@@ -4,6 +4,10 @@
 
 ### Added
 
+- Add `--columns` as a command-line override of the configured column list
+  (comma-separated, case-insensitive, `name` required). Together with the
+  existing `--sort` and `--reverse`, a single `lx -p` run can be fully
+  customized for scripts and pipes without touching the configuration file.
 - Add `--update` (or `-u`) to run the install script from the repository and
   update an existing installation to the latest release. The script is
   downloaded to a temporary file first so download failures are reported

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -24,6 +26,7 @@ func main() {
 
 	sortFlag := flag.String("sort", "", "initial sort: name, modified, type, or size (overrides config)")
 	reverseFlag := flag.Bool("reverse", false, "reverse the selected sort's default direction (overrides config)")
+	columnsFlag := flag.String("columns", "", "comma-separated columns to show: name, size, modified, creation, type, rights, or owner (overrides config)")
 	printFlag := false
 	flag.BoolVar(&printFlag, "p", false, "")
 	flag.BoolVar(&printFlag, "print", false, "")
@@ -41,6 +44,7 @@ func main() {
 		fmt.Fprintln(flag.CommandLine.Output(), "  -u, --update       Run the install script to update lx to the latest release")
 		fmt.Fprintln(flag.CommandLine.Output(), "  --sort <mode>      Initial sort: name, modified, type, or size (overrides config)")
 		fmt.Fprintln(flag.CommandLine.Output(), "  --reverse          Reverse the selected sort's default direction (overrides config)")
+		fmt.Fprintln(flag.CommandLine.Output(), "  --columns <list>   Comma-separated columns: name, size, modified, creation, type, rights, or owner (overrides config)")
 		fmt.Fprintln(flag.CommandLine.Output(), "  -h, --help         Show command-line help")
 	}
 	flag.Parse()
@@ -73,16 +77,18 @@ func main() {
 		fmt.Fprintf(os.Stderr, "lx: %v\n", err)
 		os.Exit(1)
 	}
-	sortSet, reverseSet := false, false
+	sortSet, reverseSet, columnsSet := false, false, false
 	flag.Visit(func(visited *flag.Flag) {
 		switch visited.Name {
 		case "sort":
 			sortSet = true
 		case "reverse":
 			reverseSet = true
+		case "columns":
+			columnsSet = true
 		}
 	})
-	config, err = applyCLIOverrides(config, *sortFlag, sortSet, *reverseFlag, reverseSet)
+	config, err = applyCLIOverrides(config, *sortFlag, sortSet, *reverseFlag, reverseSet, *columnsFlag, columnsSet)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "lx: %v\n", err)
 		os.Exit(2)
@@ -103,7 +109,7 @@ func main() {
 	}
 }
 
-func applyCLIOverrides(config appConfig, sortValue string, sortSet, reverseValue, reverseSet bool) (appConfig, error) {
+func applyCLIOverrides(config appConfig, sortValue string, sortSet, reverseValue, reverseSet bool, columnsValue string, columnsSet bool) (appConfig, error) {
 	if sortSet {
 		mode, ok := parseSortMode(sortValue)
 		if !ok {
@@ -114,5 +120,37 @@ func applyCLIOverrides(config appConfig, sortValue string, sortSet, reverseValue
 	if reverseSet {
 		config.reverse = reverseValue
 	}
+	if columnsSet {
+		columns, err := parseColumnList(columnsValue)
+		if err != nil {
+			return appConfig{}, err
+		}
+		config.columns = columns
+	}
 	return config, nil
+}
+
+// parseColumnList validates a comma-separated --columns value against the
+// available columns. Like the config file's columns list it is
+// case-insensitive, rejects duplicates, and requires the Name column.
+func parseColumnList(value string) ([]columnID, error) {
+	columns := make([]columnID, 0, strings.Count(value, ",")+1)
+	for _, field := range strings.Split(value, ",") {
+		field = strings.ToLower(strings.TrimSpace(field))
+		if field == "" {
+			return nil, fmt.Errorf("invalid column list %q: empty column name", value)
+		}
+		id := columnID(field)
+		if !slices.Contains(availableColumns, id) {
+			return nil, fmt.Errorf("unknown column %q (choose name, size, modified, creation, type, rights, or owner)", field)
+		}
+		if slices.Contains(columns, id) {
+			return nil, fmt.Errorf("duplicate column %q", field)
+		}
+		columns = append(columns, id)
+	}
+	if !slices.Contains(columns, columnName) {
+		return nil, fmt.Errorf("the name column is required")
+	}
+	return columns, nil
 }

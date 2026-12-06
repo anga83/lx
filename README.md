@@ -25,7 +25,9 @@
   case-insensitive substring, while glob patterns such as `*.pdf` match
   filenames case-insensitively.
 - Prints a non-interactive directory listing with `--print` (or `-p`) when you
-  want the column view without starting the browser, for example in scripts.
+  want the column view without starting the browser, for example in scripts;
+  `--sort`, `--reverse`, and `--columns` override the configuration for a
+  single run.
 - Hides configured files and directories such as `.DS_Store` via
   `ignored_entries` in the configuration file.
 - Renders the Creation and Modified columns with a configurable
@@ -93,6 +95,7 @@ lx.exe C:\Users\Alice\Documents
 | `-u`, `--update` | Run the install script to update lx to the latest release |
 | `--sort <mode>` | Initial sort: `name`, `modified`, `type`, or `size` (overrides `sort.by`) |
 | `--reverse` | Reverse the selected sort's default direction (overrides `sort.reverse`) |
+| `--columns <list>` | Comma-separated columns to show: `name`, `size`, `modified`, `creation`, `type`, `rights`, or `owner` (overrides `columns`; must include `name`) |
 | `-v`, `--version` | Print the version and exit |
 | `--help` | Show command-line help |
 

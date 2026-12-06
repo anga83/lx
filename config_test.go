@@ -193,21 +193,21 @@ func TestCLIOverridesOnlyExplicitConfigValues(t *testing.T) {
 	config := defaultConfig()
 	config.mode = sortBySize
 	config.reverse = true
-	got, err := applyCLIOverrides(config, "modified", true, false, false)
+	got, err := applyCLIOverrides(config, "modified", true, false, false, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.mode != sortByModified || !got.reverse {
 		t.Fatalf("sort-only override = mode %q, reverse %t", got.mode, got.reverse)
 	}
-	got, err = applyCLIOverrides(config, "", false, false, true)
+	got, err = applyCLIOverrides(config, "", false, false, true, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.mode != sortBySize || got.reverse {
 		t.Fatalf("reverse=false override = mode %q, reverse %t", got.mode, got.reverse)
 	}
-	if _, err := applyCLIOverrides(config, "invalid", true, false, false); err == nil {
+	if _, err := applyCLIOverrides(config, "invalid", true, false, false, "", false); err == nil {
 		t.Fatal("invalid explicit sort mode was accepted")
 	}
 }
