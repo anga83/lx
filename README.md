@@ -65,29 +65,15 @@ Windows is not covered by the script; download a matching
 
 ## Build and run
 
+Building requires [Go](https://go.dev/dl/) 1.24 or newer:
+
 ```sh
 go build -o lx .
 ./lx [flags] [directory]
 ```
 
-The current directory is used when no directory argument is provided.
-
-Windows release downloads contain `lx.exe` for amd64 and arm64. The same
-executable works in Command Prompt and PowerShell. From the directory
-containing the executable:
-
-```powershell
-.\lx.exe --version
-.\lx.exe C:\Users\Alice\Documents
-```
-
-In Command Prompt, use `.\lx.exe` from that directory, or `lx.exe` if its
-directory is on `PATH`:
-
-```bat
-.\lx.exe --version
-lx.exe C:\Users\Alice\Documents
-```
+The current directory is used when no directory argument is provided. On
+Windows, run the downloaded or built `lx.exe` the same way.
 
 | Flag | Description |
 | --- | --- |
@@ -271,7 +257,3 @@ Recursive directory sizes are loaded only while the `size` column is selected;
 when it is hidden, directories sort as size zero if sorting by size. With
 `directory-size: false`, directory Size cells show `-` even when the column is
 selected. File sizes are always available.
-
-## Requirements
-
-- Go 1.24 or newer
