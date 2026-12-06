@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"runtime"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -26,6 +27,9 @@ func main() {
 	printFlag := false
 	flag.BoolVar(&printFlag, "p", false, "")
 	flag.BoolVar(&printFlag, "print", false, "")
+	updateFlag := false
+	flag.BoolVar(&updateFlag, "u", false, "")
+	flag.BoolVar(&updateFlag, "update", false, "")
 	showVersion := false
 	flag.BoolVar(&showVersion, "v", false, "")
 	flag.BoolVar(&showVersion, "version", false, "")
@@ -34,6 +38,7 @@ func main() {
 		fmt.Fprintln(flag.CommandLine.Output(), "Options:")
 		fmt.Fprintln(flag.CommandLine.Output(), "  -v, --version      Print version and exit")
 		fmt.Fprintln(flag.CommandLine.Output(), "  -p, --print        Print the directory listing non-interactively and exit")
+		fmt.Fprintln(flag.CommandLine.Output(), "  -u, --update       Run the install script to update lx to the latest release")
 		fmt.Fprintln(flag.CommandLine.Output(), "  --sort <mode>      Initial sort: name, modified, type, or size (overrides config)")
 		fmt.Fprintln(flag.CommandLine.Output(), "  --reverse          Reverse the selected sort's default direction (overrides config)")
 		fmt.Fprintln(flag.CommandLine.Output(), "  -h, --help         Show command-line help")
@@ -42,6 +47,14 @@ func main() {
 
 	if showVersion {
 		fmt.Printf("lx v%s\n", version)
+		return
+	}
+
+	if updateFlag {
+		if err := runSelfUpdate(runtime.GOOS); err != nil {
+			fmt.Fprintf(os.Stderr, "lx: %v\n", err)
+			os.Exit(1)
+		}
 		return
 	}
 

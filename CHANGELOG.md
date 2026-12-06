@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Add `--update` (or `-u`) to run the install script from the repository and
+  update an existing installation to the latest release. The script is
+  downloaded to a temporary file first so download failures are reported
+  reliably; Windows binaries point to the releases page instead.
+
 ## [1.4.5] - 2026-12-06
 
 ### Added

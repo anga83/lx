@@ -44,7 +44,8 @@ The script detects your platform (darwin/linux, amd64/arm64), verifies the
 SHA-256 checksum, and installs `lx` into a writable directory on `PATH`. An
 existing `lx` installation is updated in place; otherwise the script uses the
 first writable candidate from `/usr/local/bin`, `/opt/homebrew/bin`, and
-`~/.local/bin` (created when missing).
+`~/.local/bin` (created when missing). Once installed, `lx --update` (or
+`lx -u`) re-runs the script to update to the latest release.
 
 Two environment variables are available:
 
@@ -89,6 +90,7 @@ lx.exe C:\Users\Alice\Documents
 | Flag | Description |
 | --- | --- |
 | `-p`, `--print` | Print the directory listing non-interactively and exit |
+| `-u`, `--update` | Run the install script to update lx to the latest release |
 | `--sort <mode>` | Initial sort: `name`, `modified`, `type`, or `size` (overrides `sort.by`) |
 | `--reverse` | Reverse the selected sort's default direction (overrides `sort.reverse`) |
 | `-v`, `--version` | Print the version and exit |
