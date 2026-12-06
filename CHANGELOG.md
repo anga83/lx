@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Provide `install.sh`, linked in the README as a one-line install command.
+  It picks the latest release for the running platform (macOS/Linux,
+  amd64/arm64), verifies the SHA-256 checksum, updates an existing
+  installation in place, and installs into the first writable candidate from
+  `/usr/local/bin`, `/opt/homebrew/bin`, and `~/.local/bin`. `LX_VERSION` and
+  `LX_INSTALL_DIR` override the release and target directory.
+
 ## [1.4.4] - 2026-12-06
 
 ### Changed

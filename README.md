@@ -29,6 +29,34 @@
   `date-format` (for example `DD.MM.YYYY HH:mm`) and optional
   `relative-format` labels for today and yesterday.
 
+## Install
+
+Install or update the latest release for macOS or Linux with one command:
+
+```sh
+curl -LsSf https://raw.githubusercontent.com/anga83/lx/main/install.sh | sh
+```
+
+The script detects your platform (darwin/linux, amd64/arm64), verifies the
+SHA-256 checksum, and installs `lx` into a writable directory on `PATH`. An
+existing `lx` installation is updated in place; otherwise the script uses the
+first writable candidate from `/usr/local/bin`, `/opt/homebrew/bin`, and
+`~/.local/bin` (created when missing).
+
+Two environment variables are available:
+
+```sh
+# Pin a specific release instead of the latest one
+curl -LsSf https://raw.githubusercontent.com/anga83/lx/main/install.sh | LX_VERSION=v1.4.4 sh
+
+# Choose a different install directory
+curl -LsSf https://raw.githubusercontent.com/anga83/lx/main/install.sh | LX_INSTALL_DIR=~/.local/bin sh
+```
+
+Windows is not covered by the script; download a matching
+`lx_<version>_windows_<arch>.zip` from the
+[releases page](https://github.com/anga83/lx/releases/latest) as shown below.
+
 ## Build and run
 
 ```sh

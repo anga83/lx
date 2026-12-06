@@ -50,11 +50,12 @@ jobs:
             if [ "$GOOS" = "windows" ]; then
               archive="dist/${asset}.zip"
               (cd dist && zip -q "${asset}.zip" "${asset}.exe")
+              (cd dist && sha256sum "${asset}.zip" > "${asset}.zip.sha256")
             else
               archive="dist/${asset}.tar.gz"
               tar -C dist -czf "$archive" "$asset"
+              (cd dist && sha256sum "${asset}.tar.gz" > "${asset}.tar.gz.sha256")
             fi
-            sha256sum "$archive" > "${archive}.sha256"
           done
       - name: Select release notes
         id: release_notes
