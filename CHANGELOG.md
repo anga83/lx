@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Redesign the in-app help overlay (`?`): shortcuts are now grouped into
+  labeled sections with highlighted keys, wrap to the terminal width, and the
+  block height adapts dynamically. The status bar is unchanged. Below 32
+  columns the previous compact help text is still used.
+
 ## [1.4.3] - 2026-12-06
 
 ### Added

@@ -78,6 +78,13 @@ var (
 			Bold(true).
 			Foreground(lipgloss.AdaptiveColor{Light: "#102a43", Dark: "#ffffff"}).
 			Background(lipgloss.AdaptiveColor{Light: "#c9e8ff", Dark: "#005f87"})
+	helpLabelStyle = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(lipgloss.AdaptiveColor{Light: "#007d9c", Dark: "#58c4dc"})
+	helpKeyStyle = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(lipgloss.AdaptiveColor{Light: "#2188ff", Dark: "#79c0ff"})
+	helpTitleStyle = lipgloss.NewStyle().Bold(true)
 )
 
 func newModel(dir string, mode sortMode, reverse bool) model {
@@ -479,7 +486,7 @@ func (m *model) keepCursorVisible() {
 func (m model) listHeight() int {
 	height := m.height - 5
 	if m.showHelp {
-		height -= 6
+		height -= len(m.helpLines(m.viewWidth()))
 	}
 	if m.showSummary {
 		height--
@@ -497,10 +504,7 @@ func (m model) listHeight() int {
 }
 
 func (m model) View() string {
-	width := m.width
-	if width < 1 {
-		width = 80
-	}
+	width := m.viewWidth()
 	title := fmt.Sprintf("lx  %s  [%s%s]", m.dir, m.sortLabel(), reverseLabel(m.reverse))
 	lines := []string{fit(title, width), ""}
 	entries := m.visibleEntries()
@@ -545,12 +549,7 @@ func (m model) View() string {
 		status = "Error: " + entries[m.cursor].err
 	}
 	if m.showHelp {
-		lines = append(lines, fit("Help · lx v"+version, width))
-		lines = append(lines, fit("Move ↑/↓ or j/k · Select click · Open Enter · Parent Backspace · Follow symlink Tab", width))
-		lines = append(lines, fit("Search / type · Backspace edit · Esc clear · arrows navigate", width))
-		lines = append(lines, fit("Sort n name · d date · t type · s size · c creation · m modified · r reverse", width))
-		lines = append(lines, fit("Columns v · Reload Ctrl+R · Summary u", width))
-		lines = append(lines, fit("Close ?/Esc · Quit q", width))
+		lines = append(lines, m.helpLines(width)...)
 	}
 	if m.columnsDialog {
 		lines = append(lines, fit("Columns · toggle 1-7 · Enter/Esc done (Name required)", width))
@@ -567,6 +566,139 @@ func (m model) View() string {
 	}
 	lines = append(lines, fit(status, width))
 	return strings.Join(lines, "\n")
+}
+
+func (m model) viewWidth() int {
+	if m.width < 1 {
+		return 80
+	}
+	return m.width
+}
+
+type helpPair struct {
+	key  string
+	desc string
+}
+
+type helpSection struct {
+	label string
+	pairs []helpPair
+}
+
+// helpSections lists every interactive key, grouped by topic. The Quick Look
+// pair is only included where the feature is actually available so the help
+// always matches reality.
+func (m model) helpSections() []helpSection {
+	sections := []helpSection{
+		{label: "Navigation", pairs: []helpPair{
+			{"↑/↓ j/k", "move"},
+			{"Enter", "open"},
+			{"Backspace", "parent"},
+			{"Tab", "follow link"},
+			{"click", "select"},
+		}},
+		{label: "Search", pairs: []helpPair{
+			{"/", "filter"},
+			{"↑/↓", "navigate"},
+			{"Backspace", "edit"},
+			{"Esc", "clear"},
+		}},
+		{label: "Sort", pairs: []helpPair{
+			{"n", "name"},
+			{"d", "date"},
+			{"t", "type"},
+			{"s", "size"},
+			{"c", "creation"},
+			{"m", "modified"},
+			{"r", "reverse"},
+		}},
+		{label: "View", pairs: []helpPair{
+			{"v", "columns"},
+			{"u", "summary"},
+			{"Ctrl+R", "reload"},
+		}},
+		{label: "General", pairs: []helpPair{
+			{"q", "quit"},
+			{"?/Esc", "close help"},
+		}},
+	}
+	if supportsQuickLook(runtime.GOOS) && m.quickLook != quickLookNone {
+		sections[0].pairs = append(sections[0].pairs, helpPair{"Space", "quick look"})
+	}
+	return sections
+}
+
+// helpLines renders the help block, one section per row: a bold accent label
+// followed by "key description" pairs joined by " · ". Pairs wrap onto
+// continuation lines that align with the first pair, so the block fits any
+// terminal width. Below 32 columns it falls back to the compact prose form.
+func (m model) helpLines(width int) []string {
+	if width < 32 {
+		return []string{
+			fit("Help · lx v"+version, width),
+			fit("Move ↑/↓ or j/k · Select click · Open Enter · Parent Backspace · Follow symlink Tab", width),
+			fit("Search / type · Backspace edit · Esc clear · arrows navigate", width),
+			fit("Sort n name · d date · t type · s size · c creation · m modified · r reverse", width),
+			fit("Columns v · Reload Ctrl+R · Summary u", width),
+			fit("Close ?/Esc · Quit q", width),
+		}
+	}
+	title := helpTitleStyle.Render("Help") + mutedStyle.Render(" · lx v"+version)
+	lines := []string{title, ""}
+	labelWidth := 0
+	sections := m.helpSections()
+	for _, section := range sections {
+		labelWidth = max(labelWidth, runewidth.StringWidth(section.label))
+	}
+	indent := labelWidth + 2
+	available := width - indent
+	for _, section := range sections {
+		for i, row := range wrapHelpPairs(section.pairs, available) {
+			line := strings.Repeat(" ", indent)
+			if i == 0 {
+				line = helpLabelStyle.Render(padRight(section.label, labelWidth)) + "  "
+			}
+			for j, pair := range row {
+				if j > 0 {
+					line += mutedStyle.Render(" · ")
+				}
+				keyWidth := runewidth.StringWidth(pair.key)
+				desc := pair.desc
+				if keyWidth+1+runewidth.StringWidth(desc) > available {
+					desc = fit(desc, max(0, available-keyWidth-1))
+				}
+				line += helpKeyStyle.Render(pair.key) + " " + mutedStyle.Render(desc)
+			}
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+// wrapHelpPairs splits pairs into rows that fit within available columns,
+// keeping at least one pair per row.
+func wrapHelpPairs(pairs []helpPair, available int) [][]helpPair {
+	if len(pairs) == 0 {
+		return nil
+	}
+	rows := [][]helpPair{}
+	row := []helpPair{}
+	rowWidth := 0
+	for _, pair := range pairs {
+		pairWidth := runewidth.StringWidth(pair.key) + 1 + runewidth.StringWidth(pair.desc)
+		addition := pairWidth
+		if len(row) > 0 {
+			addition += 3 // " · " separator
+		}
+		if len(row) > 0 && rowWidth+addition > available {
+			rows = append(rows, row)
+			row, rowWidth = nil, 0
+			addition = pairWidth
+		}
+		row = append(row, pair)
+		rowWidth += addition
+	}
+	return append(rows, row)
 }
 
 type columnLayout struct {

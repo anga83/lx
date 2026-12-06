@@ -404,7 +404,7 @@ func TestSummaryHotkeyTemporarilyTogglesVisibility(t *testing.T) {
 func TestHelpListsTemporarySummaryToggle(t *testing.T) {
 	m := model{width: 80, height: 24, showHelp: true}
 	view := m.View()
-	for _, action := range []string{"Columns v", "Reload Ctrl+R", "Summary u"} {
+	for _, action := range []string{"v columns", "Ctrl+R reload", "u summary"} {
 		if !strings.Contains(view, action) {
 			t.Errorf("help view does not show %q", action)
 		}
