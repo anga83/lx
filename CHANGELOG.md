@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.5.3] - 2026-12-10
+
+### Fixed
+
+- Fix plug-ins being silently discarded when no `config.yml` exists (or it is
+  empty): `loadConfigFile` returned before attaching the loaded plug-ins, so
+  on a fresh installation plug-in columns and hotkeys never appeared and
+  `--columns` rejected plug-in column ids.
+
 ## [1.5.2] - 2026-12-10
 
 ### Added

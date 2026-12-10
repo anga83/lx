@@ -370,6 +370,62 @@ func TestConfigAcceptsPlugInColumns(t *testing.T) {
 	}
 }
 
+// A missing or empty config.yml must not discard the loaded plug-ins: the
+// early returns in loadConfigFile previously dropped them, which made plug-ins
+// silently unusable on a fresh installation.
+func TestLoadConfigFileKeepsPlugInsWithoutConfigFile(t *testing.T) {
+	plugins := []plugin{
+		{name: "md5", columns: []pluginColumn{{id: "md5", header: "MD5", value: pluginValueMD5}}},
+		{name: "zip", hotkeys: []pluginHotkey{{key: "z", command: "zip -r x.zip x"}}},
+	}
+	path := filepath.Join(t.TempDir(), "config.yml")
+	for name, content := range map[string]string{
+		"missing file": "\x00missing",
+		"empty file":   "",
+		"blank file":   "\n  \n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if content != "\x00missing" {
+				if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			config, err := loadConfigFile(path, plugins...)
+			if err != nil {
+				t.Fatalf("loadConfigFile: %v", err)
+			}
+			if len(config.plugins) != 2 {
+				t.Fatalf("plugins = %#v, want both plug-ins kept", config.plugins)
+			}
+			if len(pluginColumnIDs(config.plugins)) != 1 || len(pluginHotkeysOf(config.plugins)) != 1 {
+				t.Fatalf("plug-in columns/hotkeys lost: %v / %v", pluginColumnIDs(config.plugins), pluginHotkeysOf(config.plugins))
+			}
+		})
+	}
+}
+
+func TestHelpSectionsPlugInsRow(t *testing.T) {
+	m := newModel(".", sortByName, false)
+	for _, section := range m.helpSections() {
+		if section.label == "Plug-ins" {
+			t.Error("help must not show a Plug-ins row without plug-in hotkeys")
+		}
+	}
+	m.pluginHotkeys = []pluginHotkey{{key: "z", description: "zip selection", command: "zip -r x.zip x"}}
+	var found bool
+	for _, section := range m.helpSections() {
+		if section.label == "Plug-ins" {
+			found = true
+			if len(section.pairs) != 1 || section.pairs[0].key != "z" || section.pairs[0].desc != "zip selection" {
+				t.Errorf("Plug-ins pairs = %#v, want the zip hotkey", section.pairs)
+			}
+		}
+	}
+	if !found {
+		t.Error("help must show a Plug-ins row when a plug-in defines a hotkey")
+	}
+}
+
 func TestPluginHotkeyRunsFromUpdate(t *testing.T) {
 	dir := t.TempDir()
 	item := filepath.Join(dir, "note.txt")

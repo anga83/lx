@@ -103,6 +103,9 @@ func loadConfig() (appConfig, error) {
 // extra arguments are accepted wherever a column list is validated.
 func loadConfigFile(path string, plugins ...plugin) (appConfig, error) {
 	config := defaultConfig()
+	// Attach the plug-ins up front: the early returns below (missing or empty
+	// config file) must not discard them.
+	config.plugins = plugins
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return config, nil
@@ -196,7 +199,6 @@ func loadConfigFile(path string, plugins ...plugin) (appConfig, error) {
 	if raw.RelativeFormat != nil {
 		config.relativeFormat = *raw.RelativeFormat
 	}
-	config.plugins = plugins
 	return config, nil
 }
 
