@@ -14,12 +14,14 @@ must not collide with built-ins or with each other.
 
 ```yaml
 name: my-plugin        # optional, defaults to the file name without extension
+version: v0.1          # optional free-form version tag, shown in error messages
 description: One line  # optional
 
 columns:
   - id: mycolumn       # required, [a-z0-9_-]+, must not be a built-in column
     header: MYCOLUMN   # optional, defaults to the uppercased id
-    value: md5         # required, one of: md5, sha1, sha256, git
+    value: md5         # required, one of: md5, sha1, sha256, git, command
+    command: wc -l < "{path}"  # required for value: command (see below)
     truncate: 7        # optional int: show only the first N hash characters
     width: 32          # optional int: fixed column width, auto-sized if omitted
 
@@ -30,10 +32,38 @@ hotkeys:
     reload: true       # optional, re-read the directory after the command succeeds
 ```
 
+## Command-based column values
+
+`value: command` turns any shell command into a column — the same mechanism as
+hotkeys, but for values. lx runs the command once per entry during the
+directory load (parallelized, with a 5-second per-entry timeout), trims the
+output, and shows it in the column. The `{path}`, `{name}`, and `{dir}`
+placeholders expand like in hotkey commands; the command runs in the browsed
+directory. Empty output renders as `—`; a failed or killed command renders as
+`ERR`, except that output is still shown when the command printed a value
+before exiting non-zero (so value-printing commands like `grep -c` work).
+
+```yaml
+name: lines
+version: v0.1
+columns:
+  - id: lines
+    header: LINES
+    value: command
+    command: wc -l < "{path}"
+    width: 7
+```
+
+**Trust:** a plug-in with `value: command` or a hotkey runs commands you chose
+to install — treat installing one exactly like copy-pasting a shell alias.
+Read the YAML before activating it.
+
 ## Semantics
 
-- Column values are computed per directory load, in the background. Files are
-  hashed by content; directories show `-`; unreadable files show `ERR`.
+- Column values are computed per directory load, in the background. Hash
+  values are computed by content; directories show `-`; unreadable files show
+  `ERR`. Command-based columns (`value: command`) run once per entry with a
+  5-second timeout and show the trimmed stdout (see above).
 - `value: git` shows each entry's git status: `mod` (modified in the working
   tree), `stg` (staged changes), `new` (untracked), `ign` (ignored), or `ok`
   (unchanged, i.e. committed in the current state). Outside a git repository

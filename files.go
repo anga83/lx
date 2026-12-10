@@ -126,11 +126,10 @@ func loadEntries(dir string, computeDirectorySizes bool, pluginColumns []pluginC
 		if infoErr != nil {
 			current.err = infoErr.Error()
 		}
-		if len(pluginColumns) > 0 {
-			current.pluginValues = computePluginValues(current, pluginColumns, git)
-		}
 		entries = append(entries, current)
 	}
+
+	applyPluginValues(entries, pluginColumns, git, dir)
 
 	return entries, nil
 }

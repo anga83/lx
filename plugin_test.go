@@ -131,19 +131,115 @@ func TestComputePluginColumnValue(t *testing.T) {
 	}
 	for _, test := range tests {
 		column := pluginColumn{id: "hash", value: test.value, truncate: test.truncate}
-		if got := computePluginColumnValue(item, column, nil); got != test.want {
+		if got := computePluginColumnValue(item, column, nil, "."); got != test.want {
 			t.Errorf("computePluginColumnValue(%s, truncate=%d) = %q, want %q", test.value, test.truncate, got, test.want)
 		}
 	}
 
 	directory := entry{name: "sub", path: filepath.Join(dir, "sub"), isDir: true}
 	column := pluginColumn{id: "hash", value: pluginValueMD5}
-	if got := computePluginColumnValue(directory, column, nil); got != "-" {
+	if got := computePluginColumnValue(directory, column, nil, "."); got != "-" {
 		t.Errorf("directory value = %q, want \"-\"", got)
 	}
 
-	if got := computePluginColumnValue(entry{name: "gone", path: filepath.Join(dir, "gone")}, column, nil); got != "ERR" {
+	if got := computePluginColumnValue(entry{name: "gone", path: filepath.Join(dir, "gone")}, column, nil, "."); got != "ERR" {
 		t.Errorf("missing file value = %q, want \"ERR\"", got)
+	}
+}
+
+// Command-based column values run once per entry during the directory load;
+// their trimmed stdout becomes the value. "echo" and "exit" behave the same
+// under sh and cmd.exe, so the tests run on every platform.
+func TestComputePluginCommandValue(t *testing.T) {
+	column := pluginColumn{id: "demo", value: pluginValueCommand, command: "echo {name}"}
+	item := entry{name: "hello.txt", path: "/tmp/hello.txt"}
+
+	if got := computePluginColumnValue(item, column, nil, "."); got != "hello.txt" {
+		t.Errorf("placeholder value = %q, want \"hello.txt\"", got)
+	}
+
+	column.command = "echo hello"
+	if got := computePluginColumnValue(item, column, nil, "."); got != "hello" {
+		t.Errorf("echo value = %q, want \"hello\"", got)
+	}
+	column.command = "echo {name} in {dir}"
+	got := computePluginColumnValue(item, column, nil, ".")
+	if got != "hello.txt in ." {
+		t.Errorf("placeholder value = %q, want \"hello.txt in .\"", got)
+	}
+	column.command = "echo hello"
+	column.truncate = 3
+	if got := computePluginColumnValue(item, column, nil, "."); got != "hel" {
+		t.Errorf("truncated value = %q, want \"hel\"", got)
+	}
+	column.truncate = 0
+
+	column.command = "exit 0"
+	if got := computePluginColumnValue(item, column, nil, "."); got != "—" {
+		t.Errorf("empty output value = %q, want \"—\"", got)
+	}
+	column.command = "exit 1"
+	if got := computePluginColumnValue(item, column, nil, "."); got != "ERR" {
+		t.Errorf("failing command value = %q, want \"ERR\"", got)
+	}
+
+	// Parent and return rows never run commands.
+	column.command = "echo hello"
+	if got := computePluginColumnValue(entry{isParent: true}, column, nil, "."); got != "" {
+		t.Errorf("parent value = %q, want empty", got)
+	}
+}
+
+// The optional version tag is stored with the plug-in and identifies it in
+// error messages.
+func TestLoadPluginFileVersion(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "demo.yml")
+	valid := "name: demo\nversion: v0.2\ndescription: demo plug-in\ncolumns:\n  - id: demo\n    value: command\n    command: echo {name}\n"
+	if err := os.WriteFile(path, []byte(valid), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p, err := loadPluginFile(path)
+	if err != nil {
+		t.Fatalf("loadPluginFile: %v", err)
+	}
+	if p.version != "v0.2" {
+		t.Errorf("version = %q, want \"v0.2\"", p.version)
+	}
+	if _, err := loadPluginFile(path); err != nil {
+		t.Errorf("valid plug-in must load: %v", err)
+	}
+
+	// Errors identify the plug-in with its version tag.
+	invalid := "name: demo\nversion: v0.2\ncolumns:\n  - id: size\n    value: md5\n"
+	if err := os.WriteFile(path, []byte(invalid), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = loadPluginFile(path)
+	if err == nil || !strings.Contains(err.Error(), "demo v0.2") {
+		t.Errorf("error %v should identify the plug-in as \"demo v0.2\"", err)
+	}
+}
+
+func TestBuildPluginColumnCommand(t *testing.T) {
+	if _, err := buildPluginColumn("demo", "", pluginValueCommand, "", nil, nil); err == nil ||
+		!strings.Contains(err.Error(), "command is required") {
+		t.Errorf("command column without command = %v, want an error", err)
+	}
+	column, err := buildPluginColumn("demo", "DEMO", pluginValueCommand, "echo {path}", nil, nil)
+	if err != nil {
+		t.Fatalf("buildPluginColumn: %v", err)
+	}
+	if column.command != "echo {path}" {
+		t.Errorf("command = %q, want \"echo {path}\"", column.command)
+	}
+	if _, err := buildPluginColumn("demo", "", pluginValueMD5, "echo hi", nil, nil); err == nil ||
+		!strings.Contains(err.Error(), "only valid") {
+		t.Errorf("command on a hash column = %v, want an error", err)
+	}
+	if _, err := buildPluginColumn("demo", "", "awk", "", nil, nil); err == nil ||
+		!strings.Contains(err.Error(), "value must be one of") {
+		t.Errorf("unknown value type = %v, want an error", err)
 	}
 }
 
@@ -158,14 +254,14 @@ func TestComputePluginValuesCachesAllColumns(t *testing.T) {
 		{id: "sha1", value: pluginValueSHA1},
 	}
 	item := entry{name: "hello.txt", path: file}
-	values := computePluginValues(item, columns, nil)
+	values := computePluginValues(item, columns, nil, ".")
 	if values["md5"] != "5d41402abc4b2a76b9719d911017c592" {
 		t.Errorf("md5 value = %q", values["md5"])
 	}
 	if values["sha1"] != "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d" {
 		t.Errorf("sha1 value = %q", values["sha1"])
 	}
-	if computePluginValues(item, nil, nil) != nil {
+	if computePluginValues(item, nil, nil, ".") != nil {
 		t.Error("computePluginValues without columns should return nil")
 	}
 }
@@ -332,7 +428,7 @@ func TestGitStatusColumn(t *testing.T) {
 		{"clean directory", entry{name: "cleandir", path: filepath.Join(dir, "cleandir"), isDir: true}, "ok"},
 	}
 	for _, test := range tests {
-		if got := computePluginColumnValue(test.item, column, info); got != test.want {
+		if got := computePluginColumnValue(test.item, column, info, dir); got != test.want {
 			t.Errorf("%s: git value = %q, want %q", test.name, got, test.want)
 		}
 	}
@@ -342,12 +438,12 @@ func TestGitStatusColumn(t *testing.T) {
 	if plain.ok {
 		t.Fatal("a plain temp directory must not be detected as a repository")
 	}
-	if got := computePluginColumnValue(entry{name: "x", path: filepath.Join(dir, "x")}, column, plain); got != "-" {
+	if got := computePluginColumnValue(entry{name: "x", path: filepath.Join(dir, "x")}, column, plain, dir); got != "-" {
 		t.Errorf("git value outside a repository = %q, want \"-\"", got)
 	}
 
 	// Nil gitInfo (feature not requested) behaves like a non-repository.
-	if got := computePluginColumnValue(entry{name: "x", path: filepath.Join(dir, "x")}, column, nil); got != "-" {
+	if got := computePluginColumnValue(entry{name: "x", path: filepath.Join(dir, "x")}, column, nil, dir); got != "-" {
 		t.Errorf("git value with nil gitInfo = %q, want \"-\"", got)
 	}
 }

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"os/exec"
 	"syscall"
 )
@@ -13,7 +14,13 @@ import (
 // default argument escaping would rewrite embedded quotes to \" and corrupt
 // the command.
 func pluginShellCommand(command, dir string) *exec.Cmd {
-	cmd := exec.Command("cmd")
+	return pluginShellCommandContext(context.Background(), command, dir)
+}
+
+// pluginShellCommandContext is pluginShellCommand with a context, so
+// command-based column values can enforce their per-entry timeout.
+func pluginShellCommandContext(ctx context.Context, command, dir string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "cmd")
 	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: "cmd /c " + command}
 	cmd.Dir = dir
 	return cmd

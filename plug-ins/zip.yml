@@ -1,6 +1,7 @@
 # Zip the selected file or directory into "<name>.zip" next to it.
 # Copy this file to ~/.config/lx/plug-ins/ to activate it.
 name: zip
+version: v0.2
 description: zip the selected entry
 hotkeys:
   - key: z

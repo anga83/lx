@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/md5"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -15,21 +16,30 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
 
 // Supported built-in computations for plug-in columns. The hash types hash
 // the file's contents; directories render as "-". The git type reports each
-// entry's git status and "-" outside repositories.
+// entry's git status and "-" outside repositories. The command type runs the
+// column's command template once per entry during the directory load and
+// shows its trimmed stdout.
 const (
-	pluginValueMD5    = "md5"
-	pluginValueSHA1   = "sha1"
-	pluginValueSHA256 = "sha256"
-	pluginValueGit    = "git"
+	pluginValueMD5     = "md5"
+	pluginValueSHA1    = "sha1"
+	pluginValueSHA256  = "sha256"
+	pluginValueGit     = "git"
+	pluginValueCommand = "command"
 )
 
-var pluginValueTypes = []string{pluginValueMD5, pluginValueSHA1, pluginValueSHA256, pluginValueGit}
+var pluginValueTypes = []string{pluginValueMD5, pluginValueSHA1, pluginValueSHA256, pluginValueGit, pluginValueCommand}
+
+// pluginCommandTimeout bounds each command-based column value; a command that
+// runs longer is killed and the cell shows "ERR".
+const pluginCommandTimeout = 5 * time.Second
 
 var pluginColumnIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
@@ -37,6 +47,7 @@ type pluginColumn struct {
 	id       columnID
 	header   string
 	value    string
+	command  string
 	truncate int
 	width    int
 }
@@ -50,6 +61,7 @@ type pluginHotkey struct {
 
 type plugin struct {
 	name        string
+	version     string
 	description string
 	columns     []pluginColumn
 	hotkeys     []pluginHotkey
@@ -57,11 +69,13 @@ type plugin struct {
 
 type pluginFile struct {
 	Name        string `yaml:"name"`
+	Version     string `yaml:"version"`
 	Description string `yaml:"description"`
 	Columns     []struct {
 		ID       string `yaml:"id"`
 		Header   string `yaml:"header"`
 		Value    string `yaml:"value"`
+		Command  string `yaml:"command"`
 		Truncate *int   `yaml:"truncate"`
 		Width    *int   `yaml:"width"`
 	} `yaml:"columns"`
@@ -159,16 +173,16 @@ func loadPluginFile(path string) (plugin, error) {
 		base := filepath.Base(path)
 		name = strings.TrimSuffix(base, filepath.Ext(base))
 	}
-	result := plugin{name: name, description: raw.Description}
+	result := plugin{name: name, version: strings.TrimSpace(raw.Version), description: raw.Description}
 
 	seenColumns := make(map[columnID]bool)
 	for _, rawColumn := range raw.Columns {
-		column, err := buildPluginColumn(rawColumn.ID, rawColumn.Header, rawColumn.Value, rawColumn.Truncate, rawColumn.Width)
+		column, err := buildPluginColumn(rawColumn.ID, rawColumn.Header, rawColumn.Value, rawColumn.Command, rawColumn.Truncate, rawColumn.Width)
 		if err != nil {
-			return plugin{}, fmt.Errorf("plug-in %s: %w", path, err)
+			return plugin{}, fmt.Errorf("plug-in %s: %w", pluginLabel(result, path), err)
 		}
 		if seenColumns[column.id] {
-			return plugin{}, fmt.Errorf("plug-in %s: duplicate column %q", path, column.id)
+			return plugin{}, fmt.Errorf("plug-in %s: duplicate column %q", pluginLabel(result, path), column.id)
 		}
 		seenColumns[column.id] = true
 		result.columns = append(result.columns, column)
@@ -178,10 +192,10 @@ func loadPluginFile(path string) (plugin, error) {
 	for _, rawHotkey := range raw.Hotkeys {
 		hotkey, err := buildPluginHotkey(rawHotkey.Key, rawHotkey.Description, rawHotkey.Command, rawHotkey.Reload)
 		if err != nil {
-			return plugin{}, fmt.Errorf("plug-in %s: %w", path, err)
+			return plugin{}, fmt.Errorf("plug-in %s: %w", pluginLabel(result, path), err)
 		}
 		if seenKeys[hotkey.key] {
-			return plugin{}, fmt.Errorf("plug-in %s: duplicate hotkey %q", path, hotkey.key)
+			return plugin{}, fmt.Errorf("plug-in %s: duplicate hotkey %q", pluginLabel(result, path), hotkey.key)
 		}
 		seenKeys[hotkey.key] = true
 		result.hotkeys = append(result.hotkeys, hotkey)
@@ -189,7 +203,20 @@ func loadPluginFile(path string) (plugin, error) {
 	return result, nil
 }
 
-func buildPluginColumn(id, header, value string, truncate, width *int) (pluginColumn, error) {
+// pluginLabel identifies a plug-in in error and warning messages, using its
+// version tag when one is declared.
+func pluginLabel(p plugin, path string) string {
+	label := p.name
+	if label == "" {
+		label = path
+	}
+	if p.version != "" {
+		label += " " + p.version
+	}
+	return label
+}
+
+func buildPluginColumn(id, header, value, command string, truncate, width *int) (pluginColumn, error) {
 	id = strings.ToLower(strings.TrimSpace(id))
 	if id == "" {
 		return pluginColumn{}, fmt.Errorf("column id is required")
@@ -201,9 +228,18 @@ func buildPluginColumn(id, header, value string, truncate, width *int) (pluginCo
 		return pluginColumn{}, fmt.Errorf("column %q conflicts with a built-in column", id)
 	}
 	if !slices.Contains(pluginValueTypes, value) {
-		return pluginColumn{}, fmt.Errorf("column %q: value must be one of md5, sha1, sha256, or git", id)
+		return pluginColumn{}, fmt.Errorf("column %q: value must be one of md5, sha1, sha256, git, or command", id)
 	}
 	column := pluginColumn{id: columnID(id), header: header, value: value}
+	if value == pluginValueCommand {
+		command = strings.TrimSpace(command)
+		if command == "" {
+			return pluginColumn{}, fmt.Errorf("column %q: command is required when value is command", id)
+		}
+		column.command = command
+	} else if strings.TrimSpace(command) != "" {
+		return pluginColumn{}, fmt.Errorf("column %q: command is only valid when value is command", id)
+	}
 	if column.header == "" {
 		column.header = strings.ToUpper(id)
 	}
@@ -249,22 +285,40 @@ var builtinHotkeyKeys = map[string]bool{
 
 // computePluginValues calculates every plug-in column value for one entry.
 // Values are precomputed at directory-load time (inside the asynchronous load
-// command) and cached on the entry, so rendering never hashes files or runs
-// git. The gitInfo is shared for the whole directory and may be nil.
-func computePluginValues(item entry, columns []pluginColumn, git *gitInfo) map[columnID]string {
+// command) and cached on the entry, so rendering never hashes files, runs
+// git, or spawns commands. Command-based columns run concurrently within the
+// entry. The gitInfo is shared for the whole directory and may be nil.
+func computePluginValues(item entry, columns []pluginColumn, git *gitInfo, dir string) map[columnID]string {
 	if len(columns) == 0 {
 		return nil
 	}
 	values := make(map[columnID]string, len(columns))
+	var wg sync.WaitGroup
+	var mu sync.Mutex
 	for _, column := range columns {
-		values[column.id] = computePluginColumnValue(item, column, git)
+		if column.value != pluginValueCommand {
+			values[column.id] = computePluginColumnValue(item, column, git, dir)
+			continue
+		}
+		wg.Add(1)
+		go func(column pluginColumn) {
+			defer wg.Done()
+			value := computePluginColumnValue(item, column, git, dir)
+			mu.Lock()
+			values[column.id] = value
+			mu.Unlock()
+		}(column)
 	}
+	wg.Wait()
 	return values
 }
 
-func computePluginColumnValue(item entry, column pluginColumn, git *gitInfo) string {
+func computePluginColumnValue(item entry, column pluginColumn, git *gitInfo, dir string) string {
 	if column.value == pluginValueGit {
 		return git.valueFor(item)
+	}
+	if column.value == pluginValueCommand {
+		return computePluginCommandValue(column, item, dir)
 	}
 	if item.isDir || item.isParent || item.isReturn {
 		return "-"
@@ -289,6 +343,36 @@ func computePluginColumnValue(item entry, column pluginColumn, git *gitInfo) str
 		return "ERR"
 	}
 	value := hex.EncodeToString(digest.Sum(nil))
+	if column.truncate > 0 && column.truncate < len(value) {
+		value = value[:column.truncate]
+	}
+	return value
+}
+
+// computePluginCommandValue runs a command-based column once for one entry in
+// dir, with the same placeholders as hotkeys ({path}, {name}, {dir}) and a
+// per-entry timeout. The trimmed stdout becomes the value; empty output
+// renders as "—". A failed or killed command shows "ERR" unless it still
+// printed a value (commands like `grep -c` exit non-zero for zero matches).
+func computePluginCommandValue(column pluginColumn, item entry, dir string) string {
+	if item.isParent || item.isReturn {
+		return ""
+	}
+	command := expandHotkeyCommand(column.command, item, dir)
+	ctx, cancel := context.WithTimeout(context.Background(), pluginCommandTimeout)
+	defer cancel()
+	cmd := pluginShellCommandContext(ctx, command, dir)
+	output, err := cmd.Output()
+	value := strings.TrimSpace(string(output))
+	if ctx.Err() != nil {
+		return "ERR"
+	}
+	if err != nil && value == "" {
+		return "ERR"
+	}
+	if value == "" {
+		return "—"
+	}
 	if column.truncate > 0 && column.truncate < len(value) {
 		value = value[:column.truncate]
 	}
@@ -419,6 +503,49 @@ func pluginNeedsGitStatus(columns []pluginColumn) bool {
 		}
 	}
 	return false
+}
+
+// pluginHasCommandColumns reports whether any column runs a command, so the
+// directory load can parallelize the per-entry subprocesses.
+func pluginHasCommandColumns(columns []pluginColumn) bool {
+	for _, column := range columns {
+		if column.value == pluginValueCommand {
+			return true
+		}
+	}
+	return false
+}
+
+// applyPluginValues computes the plug-in column values for every entry of a
+// directory load. Command-based columns spawn one subprocess per entry, so
+// those loads run through a small worker pool instead of sequentially.
+func applyPluginValues(entries []entry, columns []pluginColumn, git *gitInfo, dir string) {
+	if len(entries) == 0 {
+		return
+	}
+	if !pluginHasCommandColumns(columns) {
+		for i := range entries {
+			entries[i].pluginValues = computePluginValues(entries[i], columns, git, dir)
+		}
+		return
+	}
+	workers := min(8, len(entries))
+	index := make(chan int)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range index {
+				entries[i].pluginValues = computePluginValues(entries[i], columns, git, dir)
+			}
+		}()
+	}
+	for i := range entries {
+		index <- i
+	}
+	close(index)
+	wg.Wait()
 }
 
 func runGit(dir string, args ...string) error {

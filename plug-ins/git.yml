@@ -7,6 +7,7 @@
 # column id "git" to the columns list in ~/.config/lx/config.yml or toggle it
 # in the columns dialog (v).
 name: git
+version: v0.2
 description: Git status column
 columns:
   - id: git

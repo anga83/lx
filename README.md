@@ -34,9 +34,9 @@
   `date-format` (for example `DD.MM.YYYY HH:mm`) and optional
   `relative-format` labels for today and yesterday.
 - Extends itself with plug-ins: YAML files in `~/.config/lx/plug-ins/` can add
-  columns (for example file hashes) and hotkeys that run shell commands on the
-  selected entry. See `plug-ins/Plug-ins.md` for the format; `plug-ins/`
-  ships `zip.yml` and `md5.yml` as working examples.
+  columns (built-in hashes, git status, or any shell command's output) and
+  hotkeys that run shell commands on the selected entry. See
+  `plug-ins/Plug-ins.md` for the format; `plug-ins/` ships working examples.
 
 ## Install
 
@@ -226,10 +226,11 @@ case-insensitively); rename a file to another extension, for example
 `zip.yml.off`, to disable it. Plug-in columns are off by default and can be
 added to the `columns` list above, passed to `--columns`, or toggled in the
 columns dialog (`v`). Plug-in hotkeys act on the selected entry and appear in
-the help (`?`). Three examples ship in the repository's `plug-ins/` directory:
+the help (`?`). Four examples ship in the repository's `plug-ins/` directory:
 `zip.yml` adds a `z` hotkey that zips the selected entry, `md5.yml` adds an
-optional MD5 column, and `git.yml` adds an optional column with each entry's
-git status. The format is documented in
+optional MD5 column, `git.yml` adds an optional column with each entry's
+git status, and `lines.yml` demonstrates a command-based column that counts
+lines. The format is documented in
 [`plug-ins/Plug-ins.md`](plug-ins/Plug-ins.md).
 
 The `date-format` setting customizes how the `modified` and `creation` columns
