@@ -73,6 +73,10 @@ func loadEntries(dir string, computeDirectorySizes bool, pluginColumns []pluginC
 	}
 
 	entries := make([]entry, 0, len(items)+1)
+	var git *gitInfo
+	if pluginNeedsGitStatus(pluginColumns) {
+		git = newGitInfo(dir)
+	}
 	absoluteDir, absErr := filepath.Abs(dir)
 	parent := filepath.Dir(absoluteDir)
 	if absErr == nil && parent != absoluteDir {
@@ -123,7 +127,7 @@ func loadEntries(dir string, computeDirectorySizes bool, pluginColumns []pluginC
 			current.err = infoErr.Error()
 		}
 		if len(pluginColumns) > 0 {
-			current.pluginValues = computePluginValues(current, pluginColumns)
+			current.pluginValues = computePluginValues(current, pluginColumns, git)
 		}
 		entries = append(entries, current)
 	}

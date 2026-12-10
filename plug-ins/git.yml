@@ -1,0 +1,15 @@
+# Show the git status of each file and directory: "mod" (modified in the
+# working tree), "stg" (staged changes), "new" (untracked), or "ign"
+# (ignored). Unchanged entries show "—"; outside a git repository every row
+# shows "-". Directories aggregate the most significant status of their
+# contents. Requires git on PATH.
+# Copy this file to ~/.config/lx/plug-ins/ to activate it, then add the
+# column id "git" to the columns list in ~/.config/lx/config.yml or toggle it
+# in the columns dialog (v).
+name: git
+description: Git status column
+columns:
+  - id: git
+    header: GIT
+    value: git
+    width: 4

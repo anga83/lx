@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -129,18 +130,18 @@ func TestComputePluginColumnValue(t *testing.T) {
 	}
 	for _, test := range tests {
 		column := pluginColumn{id: "hash", value: test.value, truncate: test.truncate}
-		if got := computePluginColumnValue(item, column); got != test.want {
+		if got := computePluginColumnValue(item, column, nil); got != test.want {
 			t.Errorf("computePluginColumnValue(%s, truncate=%d) = %q, want %q", test.value, test.truncate, got, test.want)
 		}
 	}
 
 	directory := entry{name: "sub", path: filepath.Join(dir, "sub"), isDir: true}
 	column := pluginColumn{id: "hash", value: pluginValueMD5}
-	if got := computePluginColumnValue(directory, column); got != "-" {
+	if got := computePluginColumnValue(directory, column, nil); got != "-" {
 		t.Errorf("directory value = %q, want \"-\"", got)
 	}
 
-	if got := computePluginColumnValue(entry{name: "gone", path: filepath.Join(dir, "gone")}, column); got != "ERR" {
+	if got := computePluginColumnValue(entry{name: "gone", path: filepath.Join(dir, "gone")}, column, nil); got != "ERR" {
 		t.Errorf("missing file value = %q, want \"ERR\"", got)
 	}
 }
@@ -156,14 +157,14 @@ func TestComputePluginValuesCachesAllColumns(t *testing.T) {
 		{id: "sha1", value: pluginValueSHA1},
 	}
 	item := entry{name: "hello.txt", path: file}
-	values := computePluginValues(item, columns)
+	values := computePluginValues(item, columns, nil)
 	if values["md5"] != "5d41402abc4b2a76b9719d911017c592" {
 		t.Errorf("md5 value = %q", values["md5"])
 	}
 	if values["sha1"] != "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d" {
 		t.Errorf("sha1 value = %q", values["sha1"])
 	}
-	if computePluginValues(item, nil) != nil {
+	if computePluginValues(item, nil, nil) != nil {
 		t.Error("computePluginValues without columns should return nil")
 	}
 }
@@ -261,7 +262,7 @@ func TestLoadPluginsDirectoryHandling(t *testing.T) {
 }
 
 func TestShippedDemoPlugInsAreValid(t *testing.T) {
-	for _, name := range []string{"zip.yml", "md5.yml"} {
+	for _, name := range []string{"zip.yml", "md5.yml", "git.yml"} {
 		plug, err := loadPluginFile(filepath.Join("plug-ins", name))
 		if err != nil {
 			t.Errorf("shipped plug-in %s: %v", name, err)
@@ -270,6 +271,81 @@ func TestShippedDemoPlugInsAreValid(t *testing.T) {
 		if len(plug.columns) == 0 && len(plug.hotkeys) == 0 {
 			t.Errorf("shipped plug-in %s defines nothing", name)
 		}
+	}
+}
+
+func TestGitStatusColumn(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not available")
+	}
+	dir := t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(".gitignore", "ignored.txt\n")
+	write("tracked.txt", "one\n")
+	write("sub/inner.txt", "inner\n")
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init")
+	git("add", ".gitignore", "tracked.txt", "sub/inner.txt")
+	git("-c", "user.email=test@example.com", "-c", "user.name=test", "commit", "-m", "init")
+
+	// Worktree modification, a staged file, an untracked and an ignored one.
+	write("tracked.txt", "one\ntwo\n")
+	write("sub/inner.txt", "inner changed\n")
+	write("staged.txt", "staged\n")
+	write("untracked.txt", "new\n")
+	write("ignored.txt", "hidden\n")
+	git("add", "staged.txt")
+
+	info := newGitInfo(dir)
+	if !info.ok {
+		t.Fatal("expected dir to be recognized as a git repository")
+	}
+	column := pluginColumn{id: "git", value: pluginValueGit}
+	tests := []struct {
+		name string
+		item entry
+		want string
+	}{
+		{"modified file", entry{name: "tracked.txt", path: filepath.Join(dir, "tracked.txt")}, "mod"},
+		{"staged file", entry{name: "staged.txt", path: filepath.Join(dir, "staged.txt")}, "stg"},
+		{"untracked file", entry{name: "untracked.txt", path: filepath.Join(dir, "untracked.txt")}, "new"},
+		{"ignored file", entry{name: "ignored.txt", path: filepath.Join(dir, "ignored.txt")}, "ign"},
+		{"clean file", entry{name: ".gitignore", path: filepath.Join(dir, ".gitignore")}, "—"},
+		{"directory aggregates", entry{name: "sub", path: filepath.Join(dir, "sub"), isDir: true}, "mod"},
+	}
+	for _, test := range tests {
+		if got := computePluginColumnValue(test.item, column, info); got != test.want {
+			t.Errorf("%s: git value = %q, want %q", test.name, got, test.want)
+		}
+	}
+
+	// Outside a repository everything shows "-".
+	plain := newGitInfo(t.TempDir())
+	if plain.ok {
+		t.Fatal("a plain temp directory must not be detected as a repository")
+	}
+	if got := computePluginColumnValue(entry{name: "x", path: filepath.Join(dir, "x")}, column, plain); got != "-" {
+		t.Errorf("git value outside a repository = %q, want \"-\"", got)
+	}
+
+	// Nil gitInfo (feature not requested) behaves like a non-repository.
+	if got := computePluginColumnValue(entry{name: "x", path: filepath.Join(dir, "x")}, column, nil); got != "-" {
+		t.Errorf("git value with nil gitInfo = %q, want \"-\"", got)
 	}
 }
 

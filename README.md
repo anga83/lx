@@ -226,9 +226,10 @@ case-insensitively); rename a file to another extension, for example
 `zip.yml.off`, to disable it. Plug-in columns are off by default and can be
 added to the `columns` list above, passed to `--columns`, or toggled in the
 columns dialog (`v`). Plug-in hotkeys act on the selected entry and appear in
-the help (`?`). Two examples ship in the repository's `plug-ins/` directory:
-`zip.yml` adds a `z` hotkey that zips the selected entry, and `md5.yml` adds
-an optional MD5 column. The format is documented in
+the help (`?`). Three examples ship in the repository's `plug-ins/` directory:
+`zip.yml` adds a `z` hotkey that zips the selected entry, `md5.yml` adds an
+optional MD5 column, and `git.yml` adds an optional column with each entry's
+git status. The format is documented in
 [`plug-ins/Plug-ins.md`](plug-ins/Plug-ins.md).
 
 The `date-format` setting customizes how the `modified` and `creation` columns

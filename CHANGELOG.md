@@ -1,6 +1,15 @@
 # Changelog
 
-## [Unreleased]
+## [1.5.2] - 2026-12-10
+
+### Added
+
+- Ship a third demo plug-in: `git.yml` adds an optional column with each
+  entry's git status (`mod`, `stg`, `new`, or `ign`; `—` for unchanged
+  entries, `-` outside a git repository). Directories aggregate the most
+  significant status of their contents. The status is gathered once per
+  directory load; the new `git` column value type is available to user
+  plug-ins as well.
 
 ### Fixed
 

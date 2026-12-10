@@ -19,7 +19,7 @@ description: One line  # optional
 columns:
   - id: mycolumn       # required, [a-z0-9_-]+, must not be a built-in column
     header: MYCOLUMN   # optional, defaults to the uppercased id
-    value: md5         # required, one of: md5, sha1, sha256
+    value: md5         # required, one of: md5, sha1, sha256, git
     truncate: 7        # optional int: show only the first N hash characters
     width: 32          # optional int: fixed column width, auto-sized if omitted
 
@@ -34,6 +34,12 @@ hotkeys:
 
 - Column values are computed per directory load, in the background. Files are
   hashed by content; directories show `-`; unreadable files show `ERR`.
+- `value: git` shows each entry's git status: `mod` (modified in the working
+  tree), `stg` (staged changes), `new` (untracked), or `ign` (ignored).
+  Unchanged entries show `—`; outside a git repository every row shows `-`.
+  Directories aggregate the most significant status of their contents. The
+  status is gathered once per directory load via `git status --porcelain`;
+  git must be on PATH.
 - Columns are off by default. Enable one by adding its id to `columns` in
   `~/.config/lx/config.yml`, or toggle it in the columns dialog (`v`).
 - Hotkeys act on the currently selected entry and are ignored while loading,

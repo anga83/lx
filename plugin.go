@@ -9,6 +9,7 @@ import (
 	"hash"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -18,15 +19,17 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Supported built-in computations for plug-in columns. Each hashes the file's
-// contents; directories render as "-".
+// Supported built-in computations for plug-in columns. The hash types hash
+// the file's contents; directories render as "-". The git type reports each
+// entry's git status and "-" outside repositories.
 const (
 	pluginValueMD5    = "md5"
 	pluginValueSHA1   = "sha1"
 	pluginValueSHA256 = "sha256"
+	pluginValueGit    = "git"
 )
 
-var pluginValueTypes = []string{pluginValueMD5, pluginValueSHA1, pluginValueSHA256}
+var pluginValueTypes = []string{pluginValueMD5, pluginValueSHA1, pluginValueSHA256, pluginValueGit}
 
 var pluginColumnIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
@@ -198,7 +201,7 @@ func buildPluginColumn(id, header, value string, truncate, width *int) (pluginCo
 		return pluginColumn{}, fmt.Errorf("column %q conflicts with a built-in column", id)
 	}
 	if !slices.Contains(pluginValueTypes, value) {
-		return pluginColumn{}, fmt.Errorf("column %q: value must be one of md5, sha1, or sha256", id)
+		return pluginColumn{}, fmt.Errorf("column %q: value must be one of md5, sha1, sha256, or git", id)
 	}
 	column := pluginColumn{id: columnID(id), header: header, value: value}
 	if column.header == "" {
@@ -246,19 +249,23 @@ var builtinHotkeyKeys = map[string]bool{
 
 // computePluginValues calculates every plug-in column value for one entry.
 // Values are precomputed at directory-load time (inside the asynchronous load
-// command) and cached on the entry, so rendering never hashes files.
-func computePluginValues(item entry, columns []pluginColumn) map[columnID]string {
+// command) and cached on the entry, so rendering never hashes files or runs
+// git. The gitInfo is shared for the whole directory and may be nil.
+func computePluginValues(item entry, columns []pluginColumn, git *gitInfo) map[columnID]string {
 	if len(columns) == 0 {
 		return nil
 	}
 	values := make(map[columnID]string, len(columns))
 	for _, column := range columns {
-		values[column.id] = computePluginColumnValue(item, column)
+		values[column.id] = computePluginColumnValue(item, column, git)
 	}
 	return values
 }
 
-func computePluginColumnValue(item entry, column pluginColumn) string {
+func computePluginColumnValue(item entry, column pluginColumn, git *gitInfo) string {
+	if column.value == pluginValueGit {
+		return git.valueFor(item)
+	}
 	if item.isDir || item.isParent || item.isReturn {
 		return "-"
 	}
@@ -286,6 +293,150 @@ func computePluginColumnValue(item entry, column pluginColumn) string {
 		value = value[:column.truncate]
 	}
 	return value
+}
+
+// gitInfo holds the git status of one browsed directory, gathered once per
+// directory load. Status labels are keyed by paths relative to that
+// directory, using git's forward-slash notation.
+type gitInfo struct {
+	ok     bool
+	status map[string]string
+}
+
+// newGitInfo collects the git status for dir. ok is false when dir is not
+// inside a git repository or git is unavailable; callers then show "-".
+func newGitInfo(dir string) *gitInfo {
+	info := &gitInfo{}
+	if _, err := exec.LookPath("git"); err != nil {
+		return info
+	}
+	if err := runGit(dir, "rev-parse", "--show-toplevel"); err != nil {
+		return info
+	}
+	output, err := gitOutput(dir, "-c", "status.relativePaths=false", "status",
+		"--porcelain=v1", "-z", "--ignored", "--untracked-files=all", "--no-renames")
+	if err != nil {
+		return info
+	}
+	info.ok = true
+	info.status = parseGitStatus(string(output))
+	return info
+}
+
+func parseGitStatus(output string) map[string]string {
+	status := make(map[string]string)
+	for _, record := range strings.Split(output, "\x00") {
+		if len(record) < 4 {
+			continue
+		}
+		label := gitStatusLabel(record[:2])
+		if label == "" {
+			continue
+		}
+		status[record[3:]] = label
+	}
+	return status
+}
+
+// gitStatusLabel maps a porcelain XY status code to a short column label:
+// modified, staged, new (untracked), or ignored.
+func gitStatusLabel(xy string) string {
+	x, y := xy[0], xy[1]
+	switch {
+	case x == '!' && y == '!':
+		return "ign"
+	case x == '?' && y == '?':
+		return "new"
+	case y == 'M' || y == 'T' || y == 'D':
+		return "mod"
+	case x != ' ':
+		return "stg"
+	case y != ' ':
+		return "mod"
+	default:
+		return ""
+	}
+}
+
+// valueFor returns the git status label for one entry: "-" outside a
+// repository, "—" for unchanged entries, and the most significant label for
+// directories (which aggregates the status of their contents).
+func (g *gitInfo) valueFor(item entry) string {
+	if g == nil || !g.ok {
+		return "-"
+	}
+	if item.isParent || item.isReturn {
+		return ""
+	}
+	if item.isDir {
+		return g.directoryLabel(item.name)
+	}
+	if label := g.status[item.name]; label != "" {
+		return label
+	}
+	return "—"
+}
+
+// directoryLabel aggregates the status of a directory's contents, preferring
+// modified over staged over untracked over ignored.
+func (g *gitInfo) directoryLabel(name string) string {
+	prefix := name + "/"
+	var hasMod, hasStg, hasNew, hasIgn bool
+	for path, label := range g.status {
+		if !strings.HasPrefix(path, prefix) {
+			continue
+		}
+		switch label {
+		case "mod":
+			hasMod = true
+		case "stg":
+			hasStg = true
+		case "new":
+			hasNew = true
+		case "ign":
+			hasIgn = true
+		}
+	}
+	switch {
+	case hasMod:
+		return "mod"
+	case hasStg:
+		return "stg"
+	case hasNew:
+		return "new"
+	case hasIgn:
+		return "ign"
+	}
+	return "—"
+}
+
+// pluginNeedsGitStatus reports whether any column computes git status, so the
+// directory load gathers the git status exactly once.
+func pluginNeedsGitStatus(columns []pluginColumn) bool {
+	for _, column := range columns {
+		if column.value == pluginValueGit {
+			return true
+		}
+	}
+	return false
+}
+
+func runGit(dir string, args ...string) error {
+	_, err := gitOutput(dir, args...)
+	return err
+}
+
+func gitOutput(dir string, args ...string) ([]byte, error) {
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		detail := strings.TrimSpace(string(output))
+		if detail == "" {
+			detail = err.Error()
+		}
+		return nil, fmt.Errorf("git %s: %s", strings.Join(args, " "), detail)
+	}
+	return output, nil
 }
 
 // expandHotkeyCommand substitutes the supported placeholders in a hotkey
