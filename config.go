@@ -47,6 +47,7 @@ type appConfig struct {
 	dateFormat            string
 	relativeFormat        bool
 	plugins               []plugin
+	pluginWarnings        []string
 }
 
 type configFile struct {
@@ -87,16 +88,21 @@ func configPath() (string, error) {
 	return filepath.Join(home, ".config", "lx", "config.yml"), nil
 }
 
-func loadConfig() (appConfig, error) {
-	plugins, err := loadPlugins()
+func loadConfig() (appConfig, []string, error) {
+	plugins, warnings, err := loadPlugins()
 	if err != nil {
-		return appConfig{}, err
+		return appConfig{}, nil, err
 	}
 	path, err := configPath()
 	if err != nil {
-		return appConfig{}, err
+		return appConfig{}, nil, err
 	}
-	return loadConfigFile(path, plugins...)
+	config, err := loadConfigFile(path, plugins...)
+	if err != nil {
+		return appConfig{}, nil, err
+	}
+	config.pluginWarnings = warnings
+	return config, warnings, nil
 }
 
 // loadConfigFile parses the configuration file. Plug-in columns passed as

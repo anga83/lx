@@ -51,6 +51,7 @@ type model struct {
 	pluginHotkeys         []pluginHotkey
 	flash                 string
 	flashSeq              int
+	warning               string
 	err                   string
 }
 
@@ -138,6 +139,7 @@ func newModelWithConfig(dir string, config appConfig) model {
 		relativeTimeFormat:    relativeTimeFormatter(dateFormat),
 		pluginColumns:         pluginColumnsOf(config.plugins),
 		pluginHotkeys:         pluginHotkeysOf(config.plugins),
+		warning:               strings.Join(config.pluginWarnings, " · "),
 		loading:               true, err: initialErr,
 	}
 }
@@ -303,6 +305,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		m.keepCursorVisible()
 	case tea.KeyMsg:
+		// The startup warning (plug-in hotkey conflicts) disappears as soon
+		// as the user interacts.
+		m.warning = ""
 		if m.openPrompt {
 			switch strings.ToLower(msg.String()) {
 			case "y", "enter":
@@ -694,6 +699,9 @@ func (m model) View() string {
 	}
 	if entries := m.visibleEntries(); m.cursor < len(entries) && entries[m.cursor].err != "" {
 		status = "Error: " + entries[m.cursor].err
+	}
+	if m.warning != "" {
+		status = "Warning: " + fit(m.warning, max(0, width-9))
 	}
 	if m.flash != "" && !m.searchActive {
 		status = m.flash

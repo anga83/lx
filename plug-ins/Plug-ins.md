@@ -8,7 +8,10 @@ in the same folder. lx fails to start with a clear error message if a plug-in
 file is invalid, so agents should validate the YAML before delivering it.
 
 A plug-in may define columns, hotkeys, or both. Column ids and hotkey keys
-must not collide with built-ins or with each other.
+must not collide with built-ins or with each other: duplicate columns abort
+the start with an error, while a hotkey that is already used by a built-in
+key or another plug-in is skipped and reported as a warning in the status
+line (until the first keypress); the rest of the plug-in still loads.
 
 ## Schema
 
@@ -26,7 +29,8 @@ columns:
     width: 32          # optional int: fixed column width, auto-sized if omitted
 
 hotkeys:
-  - key: z             # required, must not be a built-in key
+  - key: z             # required, must not be a built-in key or another
+                       # plug-in's key; conflicts are skipped with a warning
     description: zip selection  # optional, shown in the help and status line
     command: zip -r "{name}.zip" "{name}"  # required, run through sh -c (cmd /c on Windows)
     reload: true       # optional, re-read the directory after the command succeeds

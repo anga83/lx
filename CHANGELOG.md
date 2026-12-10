@@ -1,5 +1,27 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Command-based plug-in columns (plug-in roadmap Phase 1): `value: command`
+  with a `command:` template (`{path}`, `{name}`, `{dir}`) runs once per
+  entry during the directory load — parallelized, with a 5-second per-entry
+  timeout — and shows the trimmed stdout; empty output renders as `—`. The
+  new `lines.yml` demo plug-in counts lines this way.
+- Optional `version:` tag in plug-in YAML, shown when a plug-in is named in
+  an error or warning message. The shipped plug-ins move to v0.2.
+- Hotkey conflicts between plug-ins, or with a built-in key, no longer abort
+  the start: the conflicting hotkey is skipped and a warning is shown in the
+  status line until the first keypress.
+
+### Fixed
+
+- The columns dialog (`v`) continues with the letters `a`–`z` past the ninth
+  column, so more than nine columns stay toggleable by single keypresses.
+- The git plug-in column shows `ok` for unchanged (committed) entries and
+  directories, distinct from the `-` shown outside a git repository.
+
 ## [1.5.3] - 2026-12-10
 
 ### Fixed

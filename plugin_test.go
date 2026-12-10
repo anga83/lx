@@ -31,7 +31,7 @@ hotkeys:
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	plug, err := loadPluginFile(path)
+	plug, _, err := loadPluginFile(path)
 	if err != nil {
 		t.Fatalf("loadPluginFile: %v", err)
 	}
@@ -64,7 +64,7 @@ func TestLoadPluginFileDefaultsAndTruncateOff(t *testing.T) {
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	plug, err := loadPluginFile(path)
+	plug, _, err := loadPluginFile(path)
 	if err != nil {
 		t.Fatalf("loadPluginFile: %v", err)
 	}
@@ -91,10 +91,8 @@ func TestLoadPluginFileRejectsInvalidPlugIns(t *testing.T) {
 		{"builtin column", "columns:\n  - id: size\n    value: md5\n", "built-in column"},
 		{"bad id", "columns:\n  - id: Has Space\n    value: md5\n", "lowercase letters"},
 		{"negative truncate", "columns:\n  - id: a\n    value: md5\n    truncate: -1\n", "truncate"},
-		{"builtin hotkey", "hotkeys:\n  - key: q\n    command: true\n", "built-in key"},
 		{"missing command", "hotkeys:\n  - key: z\n    description: nothing\n", "command is required"},
 		{"duplicate column", "columns:\n  - id: a\n    value: md5\n  - id: a\n    value: md5\n", "duplicate column"},
-		{"duplicate hotkey", "hotkeys:\n  - key: z\n    command: true\n  - key: z\n    command: true\n", "duplicate hotkey"},
 		{"empty hotkey key", "hotkeys:\n  - key: \"\"\n    command: true\n", "key is required"},
 	}
 	for _, test := range tests {
@@ -103,7 +101,7 @@ func TestLoadPluginFileRejectsInvalidPlugIns(t *testing.T) {
 			if err := os.WriteFile(path, []byte(test.content), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := loadPluginFile(path); err == nil || !strings.Contains(err.Error(), test.wantErr) {
+			if _, _, err := loadPluginFile(path); err == nil || !strings.Contains(err.Error(), test.wantErr) {
 				t.Errorf("loadPluginFile(%q) error = %v, want it to contain %q", test.content, err, test.wantErr)
 			}
 		})
@@ -199,14 +197,14 @@ func TestLoadPluginFileVersion(t *testing.T) {
 	if err := os.WriteFile(path, []byte(valid), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	p, err := loadPluginFile(path)
+	p, _, err := loadPluginFile(path)
 	if err != nil {
 		t.Fatalf("loadPluginFile: %v", err)
 	}
 	if p.version != "v0.2" {
 		t.Errorf("version = %q, want \"v0.2\"", p.version)
 	}
-	if _, err := loadPluginFile(path); err != nil {
+	if _, _, err := loadPluginFile(path); err != nil {
 		t.Errorf("valid plug-in must load: %v", err)
 	}
 
@@ -215,7 +213,7 @@ func TestLoadPluginFileVersion(t *testing.T) {
 	if err := os.WriteFile(path, []byte(invalid), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err = loadPluginFile(path)
+	_, _, err = loadPluginFile(path)
 	if err == nil || !strings.Contains(err.Error(), "demo v0.2") {
 		t.Errorf("error %v should identify the plug-in as \"demo v0.2\"", err)
 	}
@@ -319,7 +317,7 @@ func TestLoadPluginsDirectoryHandling(t *testing.T) {
 	t.Setenv("HOME", home)
 
 	// No plug-ins directory at all: no plug-ins, no error.
-	plugins, err := loadPlugins()
+	plugins, _, err := loadPlugins()
 	if err != nil || plugins != nil {
 		t.Fatalf("loadPlugins without directory = %v, %v; want nil, nil", plugins, err)
 	}
@@ -340,7 +338,7 @@ func TestLoadPluginsDirectoryHandling(t *testing.T) {
 	write("disabled.yml.off", "columns:\n  - id: broken\n    value: not-a-value\n")
 	write("README.md", "documentation")
 
-	plugins, err = loadPlugins()
+	plugins, _, err = loadPlugins()
 	if err != nil {
 		t.Fatalf("loadPlugins: %v", err)
 	}
@@ -353,14 +351,14 @@ func TestLoadPluginsDirectoryHandling(t *testing.T) {
 
 	// A second plug-in reusing the md5 column is rejected.
 	write("again.yml", "columns:\n  - id: md5\n    value: md5\n")
-	if _, err := loadPlugins(); err == nil || !strings.Contains(err.Error(), "already defined") {
+	if _, _, err := loadPlugins(); err == nil || !strings.Contains(err.Error(), "already defined") {
 		t.Errorf("duplicate column error = %v, want \"already defined\"", err)
 	}
 }
 
 func TestShippedDemoPlugInsAreValid(t *testing.T) {
 	for _, name := range []string{"zip.yml", "md5.yml", "git.yml"} {
-		plug, err := loadPluginFile(filepath.Join("plug-ins", name))
+		plug, _, err := loadPluginFile(filepath.Join("plug-ins", name))
 		if err != nil {
 			t.Errorf("shipped plug-in %s: %v", name, err)
 			continue
@@ -522,6 +520,71 @@ func TestHelpSectionsPlugInsRow(t *testing.T) {
 	}
 	if !found {
 		t.Error("help must show a Plug-ins row when a plug-in defines a hotkey")
+	}
+}
+
+// Hotkey conflicts are not fatal: the conflicting hotkey is skipped, the rest
+// of the plug-in loads, and the conflict is reported as a warning.
+func TestLoadPluginsHotkeyConflictWarning(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("relies on the HOME environment variable")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".config", "lx", "plug-ins")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("aaa.yml", "name: first\nversion: v0.2\nhotkeys:\n  - key: z\n    description: zip\n    command: zip -r x.zip x\n")
+	write("zzz.yml", "name: second\nhotkeys:\n  - key: q\n    command: echo built-in conflict\n  - key: z\n    command: echo plug-in conflict\n  - key: x\n    command: echo kept\n")
+
+	plugins, warnings, err := loadPlugins()
+	if err != nil {
+		t.Fatalf("loadPlugins: %v", err)
+	}
+	if len(plugins) != 2 {
+		t.Fatalf("loadPlugins = %#v, want 2 plug-ins", plugins)
+	}
+	var second *plugin
+	for i := range plugins {
+		if plugins[i].name == "second" {
+			second = &plugins[i]
+		}
+	}
+	if second == nil {
+		t.Fatal("the plug-in with conflicting hotkeys must still load")
+	}
+	if len(second.hotkeys) != 1 || second.hotkeys[0].key != "x" {
+		t.Errorf("second plug-in hotkeys = %#v, want only \"x\" kept", second.hotkeys)
+	}
+	joined := strings.Join(warnings, " · ")
+	for _, want := range []string{
+		`hotkey "q" is already used by a built-in key`,
+		`hotkey "z" is already used by plug-in first v0.2`,
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("warnings = %q, want it to contain %q", joined, want)
+		}
+	}
+
+	// The warning is shown in the status line until the first keypress.
+	config := defaultConfig()
+	config.plugins = plugins
+	config.pluginWarnings = warnings
+	m := newModelWithConfig(".", config)
+	if !strings.Contains(m.View(), "Warning: plug-in second: hotkey") {
+		t.Errorf("view should show the plug-in warning:\n%s", m.View())
+	}
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	m2 := updated.(model)
+	if m2.warning != "" {
+		t.Errorf("warning = %q, want it cleared after a keypress", m2.warning)
 	}
 }
 

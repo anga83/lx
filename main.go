@@ -72,7 +72,7 @@ func main() {
 		dir = flag.Arg(0)
 	}
 
-	config, err := loadConfig()
+	config, _, err := loadConfig()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "lx: %v\n", err)
 		os.Exit(1)

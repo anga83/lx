@@ -109,15 +109,17 @@ func pluginDirectory() (string, bool) {
 
 // loadPlugins reads every *.yml and *.yaml file from the plug-ins directory.
 // Other files are ignored so plug-ins can be disabled by renaming them and
-// documentation can live next to the plug-ins.
-func loadPlugins() ([]plugin, error) {
+// documentation can live next to the plug-ins. Hotkey conflicts are not
+// fatal: the conflicting hotkey is skipped and reported as a warning, while
+// the rest of the plug-in still loads.
+func loadPlugins() ([]plugin, []string, error) {
 	dir, ok := pluginDirectory()
 	if !ok {
-		return nil, nil
+		return nil, nil, nil
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, fmt.Errorf("read plug-ins directory %s: %w", dir, err)
+		return nil, nil, fmt.Errorf("read plug-ins directory %s: %w", dir, err)
 	}
 	names := make([]string, 0, len(entries))
 	for _, item := range entries {
@@ -132,41 +134,47 @@ func loadPlugins() ([]plugin, error) {
 	sort.Strings(names)
 
 	var plugins []plugin
+	var warnings []string
 	seenColumns := make(map[string]string)
 	seenKeys := make(map[string]string)
 	for _, name := range names {
 		path := filepath.Join(dir, name)
-		current, err := loadPluginFile(path)
+		current, fileWarnings, err := loadPluginFile(path)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
+		warnings = append(warnings, fileWarnings...)
 		for _, column := range current.columns {
 			if previous, exists := seenColumns[string(column.id)]; exists {
-				return nil, fmt.Errorf("plug-in %s: column %q is already defined by plug-in %s", name, column.id, previous)
+				return nil, nil, fmt.Errorf("plug-in %s: column %q is already defined by plug-in %s", name, column.id, previous)
 			}
 			seenColumns[string(column.id)] = name
 		}
+		kept := current.hotkeys[:0]
 		for _, hotkey := range current.hotkeys {
 			if previous, exists := seenKeys[hotkey.key]; exists {
-				return nil, fmt.Errorf("plug-in %s: hotkey %q is already defined by plug-in %s", name, hotkey.key, previous)
+				warnings = append(warnings, fmt.Sprintf("plug-in %s: hotkey %q is already used by plug-in %s and is ignored", pluginLabel(current, name), hotkey.key, previous))
+				continue
 			}
-			seenKeys[hotkey.key] = name
+			seenKeys[hotkey.key] = pluginLabel(current, name)
+			kept = append(kept, hotkey)
 		}
+		current.hotkeys = kept
 		plugins = append(plugins, current)
 	}
-	return plugins, nil
+	return plugins, warnings, nil
 }
 
-func loadPluginFile(path string) (plugin, error) {
+func loadPluginFile(path string) (plugin, []string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return plugin{}, fmt.Errorf("read plug-in %s: %w", path, err)
+		return plugin{}, nil, fmt.Errorf("read plug-in %s: %w", path, err)
 	}
 	var raw pluginFile
 	decoder := yaml.NewDecoder(strings.NewReader(string(data)))
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&raw); err != nil {
-		return plugin{}, fmt.Errorf("parse plug-in %s: %w", path, err)
+		return plugin{}, nil, fmt.Errorf("parse plug-in %s: %w", path, err)
 	}
 	name := raw.Name
 	if name == "" {
@@ -174,15 +182,16 @@ func loadPluginFile(path string) (plugin, error) {
 		name = strings.TrimSuffix(base, filepath.Ext(base))
 	}
 	result := plugin{name: name, version: strings.TrimSpace(raw.Version), description: raw.Description}
+	var warnings []string
 
 	seenColumns := make(map[columnID]bool)
 	for _, rawColumn := range raw.Columns {
 		column, err := buildPluginColumn(rawColumn.ID, rawColumn.Header, rawColumn.Value, rawColumn.Command, rawColumn.Truncate, rawColumn.Width)
 		if err != nil {
-			return plugin{}, fmt.Errorf("plug-in %s: %w", pluginLabel(result, path), err)
+			return plugin{}, nil, fmt.Errorf("plug-in %s: %w", pluginLabel(result, path), err)
 		}
 		if seenColumns[column.id] {
-			return plugin{}, fmt.Errorf("plug-in %s: duplicate column %q", pluginLabel(result, path), column.id)
+			return plugin{}, nil, fmt.Errorf("plug-in %s: duplicate column %q", pluginLabel(result, path), column.id)
 		}
 		seenColumns[column.id] = true
 		result.columns = append(result.columns, column)
@@ -190,17 +199,23 @@ func loadPluginFile(path string) (plugin, error) {
 
 	seenKeys := make(map[string]bool)
 	for _, rawHotkey := range raw.Hotkeys {
+		key := strings.TrimSpace(rawHotkey.Key)
+		if builtinHotkeyKeys[key] {
+			warnings = append(warnings, fmt.Sprintf("plug-in %s: hotkey %q is already used by a built-in key and is ignored", pluginLabel(result, path), key))
+			continue
+		}
 		hotkey, err := buildPluginHotkey(rawHotkey.Key, rawHotkey.Description, rawHotkey.Command, rawHotkey.Reload)
 		if err != nil {
-			return plugin{}, fmt.Errorf("plug-in %s: %w", pluginLabel(result, path), err)
+			return plugin{}, nil, fmt.Errorf("plug-in %s: %w", pluginLabel(result, path), err)
 		}
 		if seenKeys[hotkey.key] {
-			return plugin{}, fmt.Errorf("plug-in %s: duplicate hotkey %q", pluginLabel(result, path), hotkey.key)
+			warnings = append(warnings, fmt.Sprintf("plug-in %s: duplicate hotkey %q is ignored", pluginLabel(result, path), hotkey.key))
+			continue
 		}
 		seenKeys[hotkey.key] = true
 		result.hotkeys = append(result.hotkeys, hotkey)
 	}
-	return result, nil
+	return result, warnings, nil
 }
 
 // pluginLabel identifies a plug-in in error and warning messages, using its
