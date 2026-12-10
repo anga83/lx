@@ -323,26 +323,22 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.columnsDialog = false
 				return m, nil
 			default:
-				if len(msg.String()) == 1 && msg.String()[0] >= '1' && msg.String()[0] <= '9' {
-					columns := m.allColumns()
-					index := int(msg.String()[0] - '1')
-					if index < len(columns) {
-						id := columns[index]
-						hadSize := containsColumn(m.columns, columnSize)
-						hadPluginColumn := m.pluginColumnByID(id) != nil && containsColumn(m.columns, id)
-						m.toggleColumn(id)
-						if id == columnSize && !hadSize && !m.disableDirectorySizes {
-							m.loading = true
-							m.err = ""
-							return m, m.load()
-						}
-						// Newly shown plug-in columns need their values, which
-						// are computed during the directory load.
-						if m.pluginColumnByID(id) != nil && !hadPluginColumn {
-							m.loading = true
-							m.err = ""
-							return m, m.load()
-						}
+				if key := columnDialogIndex(msg.String(), len(m.allColumns())); key >= 0 {
+					id := m.allColumns()[key]
+					hadSize := containsColumn(m.columns, columnSize)
+					hadPluginColumn := m.pluginColumnByID(id) != nil && containsColumn(m.columns, id)
+					m.toggleColumn(id)
+					if id == columnSize && !hadSize && !m.disableDirectorySizes {
+						m.loading = true
+						m.err = ""
+						return m, m.load()
+					}
+					// Newly shown plug-in columns need their values, which
+					// are computed during the directory load.
+					if m.pluginColumnByID(id) != nil && !hadPluginColumn {
+						m.loading = true
+						m.err = ""
+						return m, m.load()
 					}
 				}
 				return m, nil
@@ -564,6 +560,49 @@ func (m *model) setSort(mode sortMode) {
 	m.offset = 0
 }
 
+// columnDialogKey returns the key label for the dialog position of a column:
+// "1"–"9" followed by "a"–"z", since two-digit numbers are no single keypress.
+// ok is false beyond the 35 selectable positions.
+func columnDialogKey(index int) (string, bool) {
+	switch {
+	case index >= 0 && index < 9:
+		return string(rune('1' + index)), true
+	case index >= 9 && index < 9+26:
+		return string(rune('a' + index - 9)), true
+	default:
+		return "", false
+	}
+}
+
+// columnDialogIndex maps a dialog key press back to the column index, or -1
+// when the key selects nothing ("0", unused letters, multi-byte keys).
+func columnDialogIndex(key string, count int) int {
+	if len(key) != 1 {
+		return -1
+	}
+	var index int
+	switch c := key[0]; {
+	case c >= '1' && c <= '9':
+		index = int(c - '1')
+	case c >= 'a' && c <= 'z':
+		index = 9 + int(c-'a')
+	default:
+		return -1
+	}
+	if index >= count {
+		return -1
+	}
+	return index
+}
+
+// columnDialogHint describes the selectable key range for the dialog header.
+func columnDialogHint(count int) string {
+	if count <= 9 {
+		return fmt.Sprintf("toggle 1-%d", count)
+	}
+	return "toggle 1-9,a-z"
+}
+
 func (m *model) toggleColumn(id columnID) {
 	if !containsColumn(m.columns, columnName) {
 		m.columns = append([]columnID{columnName}, m.columns...)
@@ -664,13 +703,14 @@ func (m model) View() string {
 	}
 	if m.columnsDialog {
 		columns := m.allColumns()
-		lines = append(lines, fit(fmt.Sprintf("Columns · toggle 1-%d · Enter/Esc done (Name required)", len(columns)), width))
+		lines = append(lines, fit(fmt.Sprintf("Columns · %s · Enter/Esc done (Name required)", columnDialogHint(len(columns))), width))
 		for i, id := range columns {
 			marker := "[ ]"
 			if containsColumn(m.columns, id) {
 				marker = "[x]"
 			}
-			lines = append(lines, fit(fmt.Sprintf("%d %s %s", i+1, marker, m.columnLabel(id)), width))
+			key, _ := columnDialogKey(i)
+			lines = append(lines, fit(fmt.Sprintf("%s %s %s", key, marker, m.columnLabel(id)), width))
 		}
 	}
 	if m.openPrompt {

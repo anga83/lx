@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -520,5 +521,63 @@ func TestColumnsDialogTogglesPlugInColumn(t *testing.T) {
 	view := m2.View()
 	if !strings.Contains(view, "MD5") {
 		t.Errorf("columns dialog should list the plug-in column:\n%s", view)
+	}
+}
+
+// The dialog is navigated by single keypresses: after "1"–"9" the columns
+// continue with "a"–"z" so more than nine columns stay reachable.
+func TestColumnsDialogLetterKeys(t *testing.T) {
+	plugins := make([]plugin, 0, 5)
+	for i := 0; i < 5; i++ {
+		id := columnID(fmt.Sprintf("plugcol%d", i))
+		plugins = append(plugins, plugin{name: string(id), columns: []pluginColumn{{
+			id: id, header: strings.ToUpper(string(id)), value: pluginValueMD5,
+		}}})
+	}
+	config := defaultConfig()
+	config.plugins = plugins
+	m := newModelWithConfig(".", config)
+	m.columnsDialog = true
+	m.width, m.height = 80, 40
+
+	if got := len(m.allColumns()); got != 12 {
+		t.Fatalf("allColumns = %d, want 12", got)
+	}
+	if _, ok := columnDialogKey(11); !ok {
+		t.Fatal("column 12 should have a dialog key")
+	}
+	if key, _ := columnDialogKey(9); key != "a" {
+		t.Errorf("columnDialogKey(9) = %q, want \"a\"", key)
+	}
+
+	// The fourth plug-in column ("plugcol3", overall index 10) is selected
+	// with "b".
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'b'}})
+	m2 := updated.(model)
+	if !containsColumn(m2.columns, "plugcol3") {
+		t.Fatalf("columns = %v, want plugcol3 added via key b", m2.columns)
+	}
+	if containsColumn(m2.columns, "plugcol0") {
+		t.Errorf("key b must select the eleventh column, not the first")
+	}
+
+	// Out-of-range letters and "0" select nothing.
+	m3 := newModelWithConfig(".", config)
+	m3.columnsDialog = true
+	for _, key := range []rune{'0', 'd', 'z'} {
+		updated, _ := m3.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{key}})
+		m4 := updated.(model)
+		if len(m4.columns) != len(m3.columns) {
+			t.Errorf("key %q must not change the columns", key)
+		}
+	}
+
+	view := m3.View()
+	if !strings.Contains(view, "toggle 1-9,a-z") {
+		t.Errorf("columns dialog header should mention letter keys:\n%s", view)
+	}
+	// Overall index 9 (the third plug-in column) is labeled with key "a".
+	if !strings.Contains(view, "a [ ] PLUGCOL2") {
+		t.Errorf("tenth column should be labeled with key a:\n%s", view)
 	}
 }
