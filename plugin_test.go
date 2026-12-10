@@ -177,6 +177,15 @@ func TestExpandHotkeyCommand(t *testing.T) {
 	}
 }
 
+// copyCommand returns a shell command that copies src to dst on the current
+// platform: cp on Unix-like systems, copy in the Windows cmd.
+func copyCommand(src, dst string) string {
+	if runtime.GOOS == "windows" {
+		return `copy /y "` + src + `" "` + dst + `"`
+	}
+	return `cp "` + src + `" "` + dst + `"`
+}
+
 func TestRunPluginCommand(t *testing.T) {
 	dir := t.TempDir()
 	item := entry{name: "hello.txt", path: filepath.Join(dir, "hello.txt")}
@@ -184,7 +193,7 @@ func TestRunPluginCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	hotkey := pluginHotkey{command: `cp "{name}" "{name}.copy"`}
+	hotkey := pluginHotkey{command: copyCommand("{name}", "{name}.copy")}
 	if err := runPluginCommand(hotkey, item, dir); err != nil {
 		t.Fatalf("runPluginCommand: %v", err)
 	}
@@ -292,8 +301,12 @@ func TestPluginHotkeyRunsFromUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := defaultConfig()
+	command := `touch "{name}.done"`
+	if runtime.GOOS == "windows" {
+		command = `type nul > "{name}.done"`
+	}
 	config.plugins = []plugin{{name: "toucher", hotkeys: []pluginHotkey{{
-		key: "z", description: "touch a marker", command: `touch "{name}.done"`,
+		key: "z", description: "touch a marker", command: command,
 	}}}}
 	m := newModelWithConfig(dir, config)
 	entries, err := loadEntries(dir, false, nil)

@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Fix plug-in hotkey execution on Windows: commands now reach `cmd.exe` with
+  the plug-in's own quoting intact (the previous `cmd /c` invocation let Go's
+  argument escaping rewrite embedded quotes, corrupting commands such as
+  `zip -r "{name}.zip" "{name}"`). The release binaries of v1.5.1 already
+  contain the cross-compiled Windows executables; only the Windows CI test
+  job was affected.
+
 ## [1.5.1] - 2026-12-10
 
 ### Added

@@ -9,10 +9,8 @@ import (
 	"hash"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -298,16 +296,11 @@ func expandHotkeyCommand(command string, item entry, dir string) string {
 	return strings.ReplaceAll(command, "{dir}", dir)
 }
 
-// runPluginCommand executes a hotkey command in dir with the selected entry.
+// runPluginCommand executes a hotkey command in dir with the selected entry,
+// through sh -c on Unix-like systems and cmd /c on Windows.
 func runPluginCommand(hotkey pluginHotkey, item entry, dir string) error {
 	command := expandHotkeyCommand(hotkey.command, item, dir)
-	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" {
-		cmd = exec.Command("cmd", "/c", command)
-	} else {
-		cmd = exec.Command("sh", "-c", command)
-	}
-	cmd.Dir = dir
+	cmd := pluginShellCommand(command, dir)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		detail := strings.TrimSpace(string(output))
