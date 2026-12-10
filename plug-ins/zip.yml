@@ -1,0 +1,10 @@
+# Zip the selected file or directory into "<name>.zip" next to it.
+# Copy this file to ~/.config/lx/plug-ins/ to activate it.
+name: zip
+description: zip the selected entry
+hotkeys:
+  - key: z
+    description: zip selection
+    # Runs in the browsed directory; {name} is the entry's file name.
+    command: zip -r "{name}.zip" "{name}"
+    reload: true

@@ -47,6 +47,8 @@ type model struct {
 	returnFromDir         string
 	returnSymlinkPath     string
 	selectAfterLoad       string
+	pluginColumns         []pluginColumn
+	pluginHotkeys         []pluginHotkey
 	flash                 string
 	flashSeq              int
 	err                   string
@@ -71,6 +73,22 @@ type quickLookResultMsg struct {
 
 type flashClearMsg struct {
 	seq int
+}
+
+type pluginResultMsg struct {
+	label  string
+	err    error
+	reload bool
+}
+
+func runPluginHotkeyCmd(hotkey pluginHotkey, item entry, dir string) tea.Cmd {
+	label := hotkey.description
+	if label == "" {
+		label = hotkey.key
+	}
+	return func() tea.Msg {
+		return pluginResultMsg{label: label, err: runPluginCommand(hotkey, item, dir), reload: hotkey.reload}
+	}
 }
 
 var (
@@ -118,6 +136,8 @@ func newModelWithConfig(dir string, config appConfig) model {
 		dateFormat:            dateFormat,
 		relativeFormat:        config.relativeFormat,
 		relativeTimeFormat:    relativeTimeFormatter(dateFormat),
+		pluginColumns:         pluginColumnsOf(config.plugins),
+		pluginHotkeys:         pluginHotkeysOf(config.plugins),
 		loading:               true, err: initialErr,
 	}
 }
@@ -126,6 +146,34 @@ func (m *model) clearSymlinkReturn() {
 	m.returnTargetDir = ""
 	m.returnFromDir = ""
 	m.returnSymlinkPath = ""
+}
+
+// allColumns lists the built-in columns followed by any plug-in columns; it
+// drives the columns dialog and --columns validation order.
+func (m model) allColumns() []columnID {
+	columns := append([]columnID(nil), availableColumns...)
+	for _, column := range m.pluginColumns {
+		columns = append(columns, column.id)
+	}
+	return columns
+}
+
+func (m model) pluginColumnByID(id columnID) *pluginColumn {
+	for i := range m.pluginColumns {
+		if m.pluginColumns[i].id == id {
+			return &m.pluginColumns[i]
+		}
+	}
+	return nil
+}
+
+func (m model) pluginHotkeyByKey(key string) *pluginHotkey {
+	for i := range m.pluginHotkeys {
+		if m.pluginHotkeys[i].key == key {
+			return &m.pluginHotkeys[i]
+		}
+	}
+	return nil
 }
 
 func symlinkBrowseDirectory(item entry) (string, error) {
@@ -159,7 +207,7 @@ func (m model) load() tea.Cmd {
 	returnFromDir := m.returnFromDir
 	returnSymlinkPath := m.returnSymlinkPath
 	return func() tea.Msg {
-		entries, err := loadEntries(dir, computeDirectorySizes)
+		entries, err := loadEntries(dir, computeDirectorySizes, m.pluginColumns)
 		if err == nil {
 			if dir == returnTargetDir && returnFromDir != "" && returnSymlinkPath != "" {
 				entries = append(entries, entry{
@@ -215,6 +263,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.err = "Could not preview with Quick Look: " + msg.err.Error()
 		}
+	case pluginResultMsg:
+		if msg.err != nil {
+			m.flash = "Could not run " + msg.label + ": " + msg.err.Error()
+		} else {
+			m.flash = msg.label + " finished"
+		}
+		m.flashSeq++
+		clear := flashClearCmd(m.flashSeq)
+		if msg.err == nil && msg.reload {
+			m.loading = true
+			m.err = ""
+			return m, tea.Batch(m.load(), clear)
+		}
+		return m, clear
 	case clipboardResultMsg:
 		if msg.err != nil {
 			m.flash = "Could not copy " + msg.label + ": " + msg.err.Error()
@@ -261,14 +323,26 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.columnsDialog = false
 				return m, nil
 			default:
-				if len(msg.String()) == 1 && msg.String()[0] >= '1' && msg.String()[0] <= '7' {
-					id := availableColumns[msg.String()[0]-'1']
-					hadSize := containsColumn(m.columns, columnSize)
-					m.toggleColumn(id)
-					if id == columnSize && !hadSize && !m.disableDirectorySizes {
-						m.loading = true
-						m.err = ""
-						return m, m.load()
+				if len(msg.String()) == 1 && msg.String()[0] >= '1' && msg.String()[0] <= '9' {
+					columns := m.allColumns()
+					index := int(msg.String()[0] - '1')
+					if index < len(columns) {
+						id := columns[index]
+						hadSize := containsColumn(m.columns, columnSize)
+						hadPluginColumn := m.pluginColumnByID(id) != nil && containsColumn(m.columns, id)
+						m.toggleColumn(id)
+						if id == columnSize && !hadSize && !m.disableDirectorySizes {
+							m.loading = true
+							m.err = ""
+							return m, m.load()
+						}
+						// Newly shown plug-in columns need their values, which
+						// are computed during the directory load.
+						if m.pluginColumnByID(id) != nil && !hadPluginColumn {
+							m.loading = true
+							m.err = ""
+							return m, m.load()
+						}
 					}
 				}
 				return m, nil
@@ -306,6 +380,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.setSearchQuery(m.searchQuery + " ")
 				return m, nil
 			}
+		}
+		if hotkey := m.pluginHotkeyByKey(msg.String()); hotkey != nil {
+			entries := m.visibleEntries()
+			if m.loading || m.err != "" || m.cursor >= len(entries) ||
+				entries[m.cursor].isParent || entries[m.cursor].isReturn {
+				return m, nil
+			}
+			selected := entries[m.cursor]
+			return m, runPluginHotkeyCmd(*hotkey, selected, m.dir)
 		}
 		switch msg.String() {
 		case "ctrl+c", "q":
@@ -517,7 +600,7 @@ func (m model) listHeight() int {
 		height--
 	}
 	if m.columnsDialog {
-		height -= len(availableColumns) + 2
+		height -= len(m.allColumns()) + 2
 	}
 	if m.openPrompt {
 		height--
@@ -580,13 +663,14 @@ func (m model) View() string {
 		lines = append(lines, m.helpLines(width)...)
 	}
 	if m.columnsDialog {
-		lines = append(lines, fit("Columns · toggle 1-7 · Enter/Esc done (Name required)", width))
-		for i, id := range availableColumns {
+		columns := m.allColumns()
+		lines = append(lines, fit(fmt.Sprintf("Columns · toggle 1-%d · Enter/Esc done (Name required)", len(columns)), width))
+		for i, id := range columns {
 			marker := "[ ]"
 			if containsColumn(m.columns, id) {
 				marker = "[x]"
 			}
-			lines = append(lines, fit(fmt.Sprintf("%d %s %s", i+1, marker, columnLabel(id)), width))
+			lines = append(lines, fit(fmt.Sprintf("%d %s %s", i+1, marker, m.columnLabel(id)), width))
 		}
 	}
 	if m.openPrompt {
@@ -651,6 +735,17 @@ func (m model) helpSections() []helpSection {
 			{"q", "quit"},
 			{"?/Esc", "close help"},
 		}},
+	}
+	if len(m.pluginHotkeys) > 0 {
+		pairs := make([]helpPair, 0, len(m.pluginHotkeys))
+		for _, hotkey := range m.pluginHotkeys {
+			description := hotkey.description
+			if description == "" {
+				description = "plug-in"
+			}
+			pairs = append(pairs, helpPair{hotkey.key, description})
+		}
+		sections = append(sections, helpSection{label: "Plug-ins", pairs: pairs})
 	}
 	if supportsQuickLook(runtime.GOOS) && m.quickLook != quickLookNone {
 		sections[0].pairs = append(sections[0].pairs, helpPair{"Space", "quick look"})
@@ -826,6 +921,11 @@ func minimumColumnWidth(id columnID) int {
 }
 
 func preferredColumnWidth(m model, id columnID) int {
+	// A plug-in column may pin its width; otherwise it is measured like the
+	// built-in columns.
+	if column := m.pluginColumnByID(id); column != nil && column.width > 0 {
+		return column.width
+	}
 	capWidth := 40
 	switch id {
 	case columnSize:
@@ -848,7 +948,7 @@ func preferredColumnWidth(m model, id columnID) int {
 	case columnOwner:
 		capWidth = 20
 	}
-	preferred := runewidth.StringWidth(columnHeader(id))
+	preferred := runewidth.StringWidth(m.columnHeader(id))
 	for _, item := range m.entries {
 		preferred = max(preferred, runewidth.StringWidth(m.columnValue(item, id, 16)))
 	}
@@ -858,7 +958,7 @@ func preferredColumnWidth(m model, id columnID) int {
 func (m model) renderHeader(layout []columnLayout) string {
 	cells := make([]string, len(layout))
 	for i, column := range layout {
-		header := columnHeader(column.id)
+		header := m.columnHeader(column.id)
 		if column.id == columnSize {
 			cells[i] = padLeft(header, column.width)
 		} else {
@@ -945,11 +1045,14 @@ func (m model) columnValue(item entry, id columnID, width int) string {
 		}
 		return item.owner
 	default:
+		if column := m.pluginColumnByID(id); column != nil {
+			return item.pluginValues[id]
+		}
 		return item.name
 	}
 }
 
-func columnHeader(id columnID) string {
+func (m model) columnHeader(id columnID) string {
 	switch id {
 	case columnName:
 		return "NAME"
@@ -966,11 +1069,14 @@ func columnHeader(id columnID) string {
 	case columnOwner:
 		return "OWNER"
 	default:
+		if column := m.pluginColumnByID(id); column != nil {
+			return column.header
+		}
 		return strings.ToUpper(string(id))
 	}
 }
 
-func columnLabel(id columnID) string {
+func (m model) columnLabel(id columnID) string {
 	switch id {
 	case columnName:
 		return "Name"
@@ -987,6 +1093,9 @@ func columnLabel(id columnID) string {
 	case columnOwner:
 		return "Owner"
 	default:
+		if column := m.pluginColumnByID(id); column != nil {
+			return column.header
+		}
 		return string(id)
 	}
 }

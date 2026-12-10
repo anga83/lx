@@ -8,7 +8,7 @@ on:
       tag:
         description: Existing version tag to build and release
         required: true
-        default: v1.5.0
+        default: v1.5.1
         type: string
 
 permissions:

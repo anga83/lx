@@ -196,7 +196,7 @@ func TestPrintModeUsesConfiguredDateFormat(t *testing.T) {
 	if !strings.Contains(out.String(), "NAME") {
 		t.Errorf("print output is missing the header:\n%s", out.String())
 	}
-	entries, err := loadEntries(root, false)
+	entries, err := loadEntries(root, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

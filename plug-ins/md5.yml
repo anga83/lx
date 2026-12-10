@@ -1,0 +1,14 @@
+# Show the MD5 hash of each file in an optional column. Directories get "-".
+# Copy this file to ~/.config/lx/plug-ins/ to activate it, then add the
+# column id "md5" to the columns list in ~/.config/lx/config.yml or toggle it
+# in the columns dialog (v).
+name: md5
+description: MD5 hash column
+columns:
+  - id: md5
+    header: MD5
+    value: md5
+    width: 32
+    # truncate: cut the hash down to this many characters (like GitHub's
+    # short commit hashes). Leave empty for the full 32-character hash.
+    truncate:

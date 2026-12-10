@@ -25,7 +25,7 @@ func TestParseColumnList(t *testing.T) {
 		{value: "name,name", wantErr: "duplicate column"},
 	}
 	for _, test := range tests {
-		got, err := parseColumnList(test.value)
+		got, err := parseColumnList(test.value, nil)
 		if test.wantErr != "" {
 			if err == nil || !strings.Contains(err.Error(), test.wantErr) {
 				t.Errorf("parseColumnList(%q) error = %v, want %q", test.value, err, test.wantErr)

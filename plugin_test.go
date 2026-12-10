@@ -1,0 +1,379 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+func TestLoadPluginFileParsesColumnsAndHotkeys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "demo.yml")
+	content := `name: demo
+description: demo plug-in
+columns:
+  - id: demo
+    header: DEMO
+    value: sha256
+    truncate: 8
+    width: 12
+hotkeys:
+  - key: z
+    description: demo action
+    command: touch "{name}.done"
+    reload: true
+`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plug, err := loadPluginFile(path)
+	if err != nil {
+		t.Fatalf("loadPluginFile: %v", err)
+	}
+	if plug.name != "demo" || plug.description != "demo plug-in" {
+		t.Fatalf("plug-in metadata = %q/%q", plug.name, plug.description)
+	}
+	if len(plug.columns) != 1 || len(plug.hotkeys) != 1 {
+		t.Fatalf("plug-in = %#v", plug)
+	}
+	column := plug.columns[0]
+	if column.id != "demo" || column.header != "DEMO" || column.value != pluginValueSHA256 ||
+		column.truncate != 8 || column.width != 12 {
+		t.Fatalf("column = %#v", column)
+	}
+	hotkey := plug.hotkeys[0]
+	if hotkey.key != "z" || hotkey.description != "demo action" || hotkey.reload != true {
+		t.Fatalf("hotkey = %#v", hotkey)
+	}
+	if !strings.Contains(hotkey.command, "{name}") {
+		t.Fatalf("hotkey command = %q", hotkey.command)
+	}
+}
+
+func TestLoadPluginFileDefaultsAndTruncateOff(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bare.yaml")
+	content := `columns:
+  - id: bare
+    value: md5
+`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plug, err := loadPluginFile(path)
+	if err != nil {
+		t.Fatalf("loadPluginFile: %v", err)
+	}
+	if plug.name != "bare" {
+		t.Fatalf("name = %q, want the file name", plug.name)
+	}
+	if len(plug.columns) != 1 {
+		t.Fatalf("columns = %#v", plug.columns)
+	}
+	column := plug.columns[0]
+	if column.header != "BARE" || column.truncate != 0 || column.width != 0 {
+		t.Fatalf("column = %#v, want derived header and unset truncate/width", column)
+	}
+}
+
+func TestLoadPluginFileRejectsInvalidPlugIns(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		wantErr string
+	}{
+		{"unknown field", "columns:\n  - id: a\n    value: md5\n    bogus: 1\n", "field bogus not found"},
+		{"bad value type", "columns:\n  - id: a\n    value: crc32\n", "value must be one of"},
+		{"builtin column", "columns:\n  - id: size\n    value: md5\n", "built-in column"},
+		{"bad id", "columns:\n  - id: Has Space\n    value: md5\n", "lowercase letters"},
+		{"negative truncate", "columns:\n  - id: a\n    value: md5\n    truncate: -1\n", "truncate"},
+		{"builtin hotkey", "hotkeys:\n  - key: q\n    command: true\n", "built-in key"},
+		{"missing command", "hotkeys:\n  - key: z\n    description: nothing\n", "command is required"},
+		{"duplicate column", "columns:\n  - id: a\n    value: md5\n  - id: a\n    value: md5\n", "duplicate column"},
+		{"duplicate hotkey", "hotkeys:\n  - key: z\n    command: true\n  - key: z\n    command: true\n", "duplicate hotkey"},
+		{"empty hotkey key", "hotkeys:\n  - key: \"\"\n    command: true\n", "key is required"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "broken.yml")
+			if err := os.WriteFile(path, []byte(test.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := loadPluginFile(path); err == nil || !strings.Contains(err.Error(), test.wantErr) {
+				t.Errorf("loadPluginFile(%q) error = %v, want it to contain %q", test.content, err, test.wantErr)
+			}
+		})
+	}
+}
+
+func TestComputePluginColumnValue(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "hello.txt")
+	if err := os.WriteFile(file, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	item := entry{name: "hello.txt", path: file}
+
+	tests := []struct {
+		value    string
+		truncate int
+		want     string
+	}{
+		{pluginValueMD5, 0, "5d41402abc4b2a76b9719d911017c592"},
+		{pluginValueMD5, 7, "5d41402"},
+		{pluginValueMD5, 99, "5d41402abc4b2a76b9719d911017c592"},
+		{pluginValueSHA1, 0, "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d"},
+		{pluginValueSHA256, 8, "2cf24dba"},
+	}
+	for _, test := range tests {
+		column := pluginColumn{id: "hash", value: test.value, truncate: test.truncate}
+		if got := computePluginColumnValue(item, column); got != test.want {
+			t.Errorf("computePluginColumnValue(%s, truncate=%d) = %q, want %q", test.value, test.truncate, got, test.want)
+		}
+	}
+
+	directory := entry{name: "sub", path: filepath.Join(dir, "sub"), isDir: true}
+	column := pluginColumn{id: "hash", value: pluginValueMD5}
+	if got := computePluginColumnValue(directory, column); got != "-" {
+		t.Errorf("directory value = %q, want \"-\"", got)
+	}
+
+	if got := computePluginColumnValue(entry{name: "gone", path: filepath.Join(dir, "gone")}, column); got != "ERR" {
+		t.Errorf("missing file value = %q, want \"ERR\"", got)
+	}
+}
+
+func TestComputePluginValuesCachesAllColumns(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "hello.txt")
+	if err := os.WriteFile(file, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	columns := []pluginColumn{
+		{id: "md5", value: pluginValueMD5},
+		{id: "sha1", value: pluginValueSHA1},
+	}
+	item := entry{name: "hello.txt", path: file}
+	values := computePluginValues(item, columns)
+	if values["md5"] != "5d41402abc4b2a76b9719d911017c592" {
+		t.Errorf("md5 value = %q", values["md5"])
+	}
+	if values["sha1"] != "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d" {
+		t.Errorf("sha1 value = %q", values["sha1"])
+	}
+	if computePluginValues(item, nil) != nil {
+		t.Error("computePluginValues without columns should return nil")
+	}
+}
+
+func TestExpandHotkeyCommand(t *testing.T) {
+	item := entry{name: "report.pdf", path: "/tmp/docs/report.pdf"}
+	got := expandHotkeyCommand("zip -r \"{name}.zip\" \"{name}\" --dir {dir} --path {path}", item, "/tmp/docs")
+	want := `zip -r "report.pdf.zip" "report.pdf" --dir /tmp/docs --path /tmp/docs/report.pdf`
+	if got != want {
+		t.Errorf("expandHotkeyCommand = %q, want %q", got, want)
+	}
+}
+
+func TestRunPluginCommand(t *testing.T) {
+	dir := t.TempDir()
+	item := entry{name: "hello.txt", path: filepath.Join(dir, "hello.txt")}
+	if err := os.WriteFile(item.path, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	hotkey := pluginHotkey{command: `cp "{name}" "{name}.copy"`}
+	if err := runPluginCommand(hotkey, item, dir); err != nil {
+		t.Fatalf("runPluginCommand: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "hello.txt.copy")); err != nil {
+		t.Fatalf("command did not create the copy: %v", err)
+	}
+
+	failing := pluginHotkey{command: `exit 3`}
+	err := runPluginCommand(failing, item, dir)
+	if err == nil || !strings.Contains(err.Error(), "3") {
+		t.Errorf("failing command error = %v, want the command's exit status", err)
+	}
+
+	missing := pluginHotkey{command: `lx-plugin-definitely-not-on-path-xyz`}
+	if err := runPluginCommand(missing, item, dir); err == nil {
+		t.Error("missing binary should fail")
+	}
+}
+
+func TestLoadPluginsDirectoryHandling(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("relies on the HOME environment variable")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	// No plug-ins directory at all: no plug-ins, no error.
+	plugins, err := loadPlugins()
+	if err != nil || plugins != nil {
+		t.Fatalf("loadPlugins without directory = %v, %v; want nil, nil", plugins, err)
+	}
+
+	// Case-insensitive directory name; only .yml/.yaml files load.
+	dir := filepath.Join(home, ".config", "lx", "Plug-Ins")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("zip.yml", "hotkeys:\n  - key: z\n    description: zip\n    command: zip -r \"{name}.zip\" \"{name}\"\n")
+	write("md5.yaml", "columns:\n  - id: md5\n    value: md5\n")
+	write("disabled.yml.off", "columns:\n  - id: broken\n    value: not-a-value\n")
+	write("README.md", "documentation")
+
+	plugins, err = loadPlugins()
+	if err != nil {
+		t.Fatalf("loadPlugins: %v", err)
+	}
+	if len(plugins) != 2 {
+		t.Fatalf("loadPlugins = %#v, want 2 plug-ins", plugins)
+	}
+	if plugins[0].name != "md5" || plugins[1].name != "zip" {
+		t.Errorf("plug-ins = %q, %q; want md5, zip", plugins[0].name, plugins[1].name)
+	}
+
+	// A second plug-in reusing the md5 column is rejected.
+	write("again.yml", "columns:\n  - id: md5\n    value: md5\n")
+	if _, err := loadPlugins(); err == nil || !strings.Contains(err.Error(), "already defined") {
+		t.Errorf("duplicate column error = %v, want \"already defined\"", err)
+	}
+}
+
+func TestShippedDemoPlugInsAreValid(t *testing.T) {
+	for _, name := range []string{"zip.yml", "md5.yml"} {
+		plug, err := loadPluginFile(filepath.Join("plug-ins", name))
+		if err != nil {
+			t.Errorf("shipped plug-in %s: %v", name, err)
+			continue
+		}
+		if len(plug.columns) == 0 && len(plug.hotkeys) == 0 {
+			t.Errorf("shipped plug-in %s defines nothing", name)
+		}
+	}
+}
+
+func TestConfigAcceptsPlugInColumns(t *testing.T) {
+	plugins := []plugin{{name: "md5", columns: []pluginColumn{{id: "md5", header: "MD5", value: pluginValueMD5}}}}
+	path := filepath.Join(t.TempDir(), "config.yml")
+	if err := os.WriteFile(path, []byte("columns: [name, md5]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config, err := loadConfigFile(path, plugins...)
+	if err != nil {
+		t.Fatalf("loadConfigFile: %v", err)
+	}
+	if len(config.columns) != 2 || config.columns[1] != "md5" {
+		t.Fatalf("columns = %v, want [name md5]", config.columns)
+	}
+	if len(config.plugins) != 1 || config.plugins[0].name != "md5" {
+		t.Fatalf("plugins = %#v, want the md5 plug-in", config.plugins)
+	}
+	if _, err := loadConfigFile(path); err == nil || !strings.Contains(err.Error(), "unknown column") {
+		t.Errorf("without the plug-in the column must be rejected, got %v", err)
+	}
+}
+
+func TestPluginHotkeyRunsFromUpdate(t *testing.T) {
+	dir := t.TempDir()
+	item := filepath.Join(dir, "note.txt")
+	if err := os.WriteFile(item, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := defaultConfig()
+	config.plugins = []plugin{{name: "toucher", hotkeys: []pluginHotkey{{
+		key: "z", description: "touch a marker", command: `touch "{name}.done"`,
+	}}}}
+	m := newModelWithConfig(dir, config)
+	entries, err := loadEntries(dir, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.entries = entries
+	m.loading = false
+	m.width, m.height = 80, 24
+	// entries[0] is the parent row; select the file so the hotkey has a target.
+	for i, item := range entries {
+		if item.name == "note.txt" {
+			m.cursor = i
+		}
+	}
+
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}})
+	if cmd == nil {
+		t.Fatal("pressing a plug-in hotkey should return a command")
+	}
+	result, ok := cmd().(pluginResultMsg)
+	if !ok {
+		t.Fatalf("hotkey command returned %#v, want pluginResultMsg", cmd())
+	}
+	if result.err != nil {
+		t.Fatalf("hotkey failed: %v", result.err)
+	}
+	if _, err := os.Stat(item + ".done"); err != nil {
+		t.Fatalf("hotkey command did not create the marker file: %v", err)
+	}
+	m2 := updated.(model)
+	updated, _ = m2.Update(result)
+	m3 := updated.(model)
+	if !strings.Contains(m3.flash, "touch a marker finished") {
+		t.Errorf("flash = %q, want the hotkey confirmation", m3.flash)
+	}
+
+	// Built-in keys are never shadowed: q still quits.
+	_, quitCmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
+	if quitCmd == nil {
+		t.Fatal("q should still return a command")
+	}
+	if _, ok := quitCmd().(tea.QuitMsg); !ok {
+		t.Errorf("q returned %#v, want tea.QuitMsg", quitCmd())
+	}
+}
+
+func TestPluginHotkeyIgnoredWithoutSelection(t *testing.T) {
+	dir := t.TempDir()
+	config := defaultConfig()
+	config.plugins = []plugin{{name: "noop", hotkeys: []pluginHotkey{{
+		key: "z", description: "noop", command: "true",
+	}}}}
+	m := newModelWithConfig(dir, config)
+	m.loading = true
+	if _, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}}); cmd != nil {
+		t.Error("hotkeys must be ignored while the directory is loading")
+	}
+}
+
+func TestColumnsDialogTogglesPlugInColumn(t *testing.T) {
+	config := defaultConfig()
+	config.plugins = []plugin{{name: "md5", columns: []pluginColumn{{
+		id: "md5", header: "MD5", value: pluginValueMD5,
+	}}}}
+	m := newModelWithConfig(".", config)
+	m.columnsDialog = true
+	m.width, m.height = 80, 24
+
+	// The plug-in column is listed after the seven built-ins: key 8.
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'8'}})
+	m2 := updated.(model)
+	if !containsColumn(m2.columns, "md5") {
+		t.Fatalf("columns = %v, want md5 added", m2.columns)
+	}
+	if cmd == nil {
+		t.Fatal("enabling a plug-in column should trigger a directory reload")
+	}
+	view := m2.View()
+	if !strings.Contains(view, "MD5") {
+		t.Errorf("columns dialog should list the plug-in column:\n%s", view)
+	}
+}

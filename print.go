@@ -24,7 +24,7 @@ func printTerminalWidth(f *os.File) int {
 // the parent row, the title, the summary, and the command footer.
 func runPrintMode(dir string, config appConfig, out io.Writer) error {
 	computeDirectorySizes := !config.disableDirectorySizes && containsColumn(config.columns, columnSize)
-	entries, err := loadEntries(dir, computeDirectorySizes)
+	entries, err := loadEntries(dir, computeDirectorySizes, pluginColumnsOf(config.plugins))
 	if err != nil {
 		return err
 	}

@@ -11,7 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-var version = "1.5.0"
+var version = "1.5.1"
 
 const quickLookHelperFlag = "--internal-quicklook-helper"
 
@@ -44,7 +44,7 @@ func main() {
 		fmt.Fprintln(flag.CommandLine.Output(), "  -u, --update       Run the install script to update lx to the latest release")
 		fmt.Fprintln(flag.CommandLine.Output(), "  --sort <mode>      Initial sort: name, modified, type, or size (overrides config)")
 		fmt.Fprintln(flag.CommandLine.Output(), "  --reverse          Reverse the selected sort's default direction (overrides config)")
-		fmt.Fprintln(flag.CommandLine.Output(), "  --columns <list>   Comma-separated columns: name, size, modified, creation, type, rights, or owner (overrides config)")
+		fmt.Fprintln(flag.CommandLine.Output(), "  --columns <list>   Comma-separated columns: name, size, modified, creation, type, rights, or owner, plus plug-in columns (overrides config)")
 		fmt.Fprintln(flag.CommandLine.Output(), "  -h, --help         Show command-line help")
 	}
 	flag.Parse()
@@ -121,7 +121,7 @@ func applyCLIOverrides(config appConfig, sortValue string, sortSet, reverseValue
 		config.reverse = reverseValue
 	}
 	if columnsSet {
-		columns, err := parseColumnList(columnsValue)
+		columns, err := parseColumnList(columnsValue, pluginColumnIDs(config.plugins))
 		if err != nil {
 			return appConfig{}, err
 		}
@@ -132,8 +132,9 @@ func applyCLIOverrides(config appConfig, sortValue string, sortSet, reverseValue
 
 // parseColumnList validates a comma-separated --columns value against the
 // available columns. Like the config file's columns list it is
-// case-insensitive, rejects duplicates, and requires the Name column.
-func parseColumnList(value string) ([]columnID, error) {
+// case-insensitive, rejects duplicates, and requires the Name column. Extra
+// columns (plug-in columns) are accepted in addition to the built-ins.
+func parseColumnList(value string, extraColumns []columnID) ([]columnID, error) {
 	columns := make([]columnID, 0, strings.Count(value, ",")+1)
 	for _, field := range strings.Split(value, ",") {
 		field = strings.ToLower(strings.TrimSpace(field))
@@ -141,8 +142,8 @@ func parseColumnList(value string) ([]columnID, error) {
 			return nil, fmt.Errorf("invalid column list %q: empty column name", value)
 		}
 		id := columnID(field)
-		if !slices.Contains(availableColumns, id) {
-			return nil, fmt.Errorf("unknown column %q (choose name, size, modified, creation, type, rights, or owner)", field)
+		if !slices.Contains(availableColumns, id) && !slices.Contains(extraColumns, id) {
+			return nil, fmt.Errorf("unknown column %q (choose name, size, modified, creation, type, rights, or owner, or a plug-in column)", field)
 		}
 		if slices.Contains(columns, id) {
 			return nil, fmt.Errorf("duplicate column %q", field)

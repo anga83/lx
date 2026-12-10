@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.5.1] - 2026-12-10
+
+### Added
+
+- Add plug-in support: YAML files in `~/.config/lx/plug-ins/` (folder name
+  matched case-insensitively) can contribute additional columns and hotkeys.
+  Only `.yml`/`.yaml` files are loaded, so plug-ins can be disabled by
+  renaming them and documentation can live in the same folder. Plug-in
+  columns are off by default and are enabled via the config's `columns` list,
+  `--columns`, or the columns dialog; hotkeys act on the selected entry, run
+  a shell command with `{path}`/`{name}`/`{dir}` placeholders, and can reload
+  the directory afterwards. Ship `zip.yml` (hotkey `z` zips the selected
+  entry) and `md5.yml` (optional MD5 column with an optional `truncate`
+  setting) in `plug-ins/`, together with `Plug-ins.md` describing the format.
+
 ## [1.5.0] - 2026-12-06
 
 ### Added

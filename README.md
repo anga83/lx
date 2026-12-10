@@ -33,6 +33,10 @@
 - Renders the Creation and Modified columns with a configurable
   `date-format` (for example `DD.MM.YYYY HH:mm`) and optional
   `relative-format` labels for today and yesterday.
+- Extends itself with plug-ins: YAML files in `~/.config/lx/plug-ins/` can add
+  columns (for example file hashes) and hotkeys that run shell commands on the
+  selected entry. See `plug-ins/Plug-ins.md` for the format; `plug-ins/`
+  ships `zip.yml` and `md5.yml` as working examples.
 
 ## Install
 
@@ -213,6 +217,19 @@ first three configured columns remain visible at narrower widths. `type`
 shows `DIR` for directories and a file's extension otherwise. `rights` shows
 the file mode (and `@` for extended attributes on macOS); `owner` shows the
 account name when available.
+
+## Plug-ins
+
+Plug-ins are plain YAML files that add columns and hotkeys. lx loads every
+`.yml`/`.yaml` file from `~/.config/lx/plug-ins/` (the folder name is matched
+case-insensitively); rename a file to another extension, for example
+`zip.yml.off`, to disable it. Plug-in columns are off by default and can be
+added to the `columns` list above, passed to `--columns`, or toggled in the
+columns dialog (`v`). Plug-in hotkeys act on the selected entry and appear in
+the help (`?`). Two examples ship in the repository's `plug-ins/` directory:
+`zip.yml` adds a `z` hotkey that zips the selected entry, and `md5.yml` adds
+an optional MD5 column. The format is documented in
+[`plug-ins/Plug-ins.md`](plug-ins/Plug-ins.md).
 
 The `date-format` setting customizes how the `modified` and `creation` columns
 render dates. Supported pattern fields are `yyyy`/`yy` (year), `MMMM`/`MMM`/

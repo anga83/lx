@@ -74,7 +74,7 @@ func TestLoadEntriesIncludesDotfilesAndRecursiveDirectorySize(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	entries, err := loadEntries(root, true)
+	entries, err := loadEntries(root, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestLoadEntriesCanSkipRecursiveDirectorySizes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	entries, err := loadEntries(root, false)
+	entries, err := loadEntries(root, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestLoadEntriesIdentifiesSymlinksAndDirectoryTargets(t *testing.T) {
 		t.Skipf("symlinks are unavailable: %v", err)
 	}
 
-	entries, err := loadEntries(root, false)
+	entries, err := loadEntries(root, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +256,7 @@ func TestTabFollowsSymlinksAndReturnRestoresSelection(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		entries, err := loadEntries(sourceDir, false)
+		entries, err := loadEntries(sourceDir, false, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -313,7 +313,7 @@ func TestTabSymlinkReturnRowDisappearsAfterNavigatingElsewhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entries, err := loadEntries(sourceDir, false)
+	entries, err := loadEntries(sourceDir, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

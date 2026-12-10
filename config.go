@@ -46,6 +46,7 @@ type appConfig struct {
 	ignoredEntries        []string
 	dateFormat            string
 	relativeFormat        bool
+	plugins               []plugin
 }
 
 type configFile struct {
@@ -87,14 +88,20 @@ func configPath() (string, error) {
 }
 
 func loadConfig() (appConfig, error) {
+	plugins, err := loadPlugins()
+	if err != nil {
+		return appConfig{}, err
+	}
 	path, err := configPath()
 	if err != nil {
 		return appConfig{}, err
 	}
-	return loadConfigFile(path)
+	return loadConfigFile(path, plugins...)
 }
 
-func loadConfigFile(path string) (appConfig, error) {
+// loadConfigFile parses the configuration file. Plug-in columns passed as
+// extra arguments are accepted wherever a column list is validated.
+func loadConfigFile(path string, plugins ...plugin) (appConfig, error) {
 	config := defaultConfig()
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -149,7 +156,7 @@ func loadConfigFile(path string) (appConfig, error) {
 		seen := make(map[columnID]bool, len(raw.Columns))
 		for _, value := range raw.Columns {
 			id := columnID(strings.ToLower(value))
-			if !isColumn(id) {
+			if !isColumn(id) && pluginColumnByID(plugins, id) == nil {
 				return appConfig{}, fmt.Errorf("config %s: unknown column %q", path, value)
 			}
 			if seen[id] {
@@ -189,6 +196,7 @@ func loadConfigFile(path string) (appConfig, error) {
 	if raw.RelativeFormat != nil {
 		config.relativeFormat = *raw.RelativeFormat
 	}
+	config.plugins = plugins
 	return config, nil
 }
 

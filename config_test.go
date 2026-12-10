@@ -166,7 +166,7 @@ func TestLoadEntriesCollectsRightsAndOwner(t *testing.T) {
 	if err := os.WriteFile(path, []byte("data"), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	entries, err := loadEntries(root, true)
+	entries, err := loadEntries(root, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

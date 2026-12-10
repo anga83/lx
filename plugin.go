@@ -1,0 +1,361 @@
+package main
+
+import (
+	"crypto/md5"
+	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"hash"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"sort"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Supported built-in computations for plug-in columns. Each hashes the file's
+// contents; directories render as "-".
+const (
+	pluginValueMD5    = "md5"
+	pluginValueSHA1   = "sha1"
+	pluginValueSHA256 = "sha256"
+)
+
+var pluginValueTypes = []string{pluginValueMD5, pluginValueSHA1, pluginValueSHA256}
+
+var pluginColumnIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+
+type pluginColumn struct {
+	id       columnID
+	header   string
+	value    string
+	truncate int
+	width    int
+}
+
+type pluginHotkey struct {
+	key         string
+	description string
+	command     string
+	reload      bool
+}
+
+type plugin struct {
+	name        string
+	description string
+	columns     []pluginColumn
+	hotkeys     []pluginHotkey
+}
+
+type pluginFile struct {
+	Name        string `yaml:"name"`
+	Description string `yaml:"description"`
+	Columns     []struct {
+		ID       string `yaml:"id"`
+		Header   string `yaml:"header"`
+		Value    string `yaml:"value"`
+		Truncate *int   `yaml:"truncate"`
+		Width    *int   `yaml:"width"`
+	} `yaml:"columns"`
+	Hotkeys []struct {
+		Key         string `yaml:"key"`
+		Description string `yaml:"description"`
+		Command     string `yaml:"command"`
+		Reload      bool   `yaml:"reload"`
+	} `yaml:"hotkeys"`
+}
+
+// pluginDirectory returns the plug-ins directory inside ~/.config/lx. The
+// directory name is matched case-insensitively, so "Plug-Ins" works too.
+func pluginDirectory() (string, bool) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", false
+	}
+	configDir := filepath.Join(home, ".config", "lx")
+	entries, err := os.ReadDir(configDir)
+	if err != nil {
+		return "", false
+	}
+	for _, item := range entries {
+		if item.IsDir() && strings.EqualFold(item.Name(), "plug-ins") {
+			return filepath.Join(configDir, item.Name()), true
+		}
+	}
+	return "", false
+}
+
+// loadPlugins reads every *.yml and *.yaml file from the plug-ins directory.
+// Other files are ignored so plug-ins can be disabled by renaming them and
+// documentation can live next to the plug-ins.
+func loadPlugins() ([]plugin, error) {
+	dir, ok := pluginDirectory()
+	if !ok {
+		return nil, nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("read plug-ins directory %s: %w", dir, err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, item := range entries {
+		if item.IsDir() {
+			continue
+		}
+		extension := filepath.Ext(item.Name())
+		if strings.EqualFold(extension, ".yml") || strings.EqualFold(extension, ".yaml") {
+			names = append(names, item.Name())
+		}
+	}
+	sort.Strings(names)
+
+	var plugins []plugin
+	seenColumns := make(map[string]string)
+	seenKeys := make(map[string]string)
+	for _, name := range names {
+		path := filepath.Join(dir, name)
+		current, err := loadPluginFile(path)
+		if err != nil {
+			return nil, err
+		}
+		for _, column := range current.columns {
+			if previous, exists := seenColumns[string(column.id)]; exists {
+				return nil, fmt.Errorf("plug-in %s: column %q is already defined by plug-in %s", name, column.id, previous)
+			}
+			seenColumns[string(column.id)] = name
+		}
+		for _, hotkey := range current.hotkeys {
+			if previous, exists := seenKeys[hotkey.key]; exists {
+				return nil, fmt.Errorf("plug-in %s: hotkey %q is already defined by plug-in %s", name, hotkey.key, previous)
+			}
+			seenKeys[hotkey.key] = name
+		}
+		plugins = append(plugins, current)
+	}
+	return plugins, nil
+}
+
+func loadPluginFile(path string) (plugin, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return plugin{}, fmt.Errorf("read plug-in %s: %w", path, err)
+	}
+	var raw pluginFile
+	decoder := yaml.NewDecoder(strings.NewReader(string(data)))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(&raw); err != nil {
+		return plugin{}, fmt.Errorf("parse plug-in %s: %w", path, err)
+	}
+	name := raw.Name
+	if name == "" {
+		base := filepath.Base(path)
+		name = strings.TrimSuffix(base, filepath.Ext(base))
+	}
+	result := plugin{name: name, description: raw.Description}
+
+	seenColumns := make(map[columnID]bool)
+	for _, rawColumn := range raw.Columns {
+		column, err := buildPluginColumn(rawColumn.ID, rawColumn.Header, rawColumn.Value, rawColumn.Truncate, rawColumn.Width)
+		if err != nil {
+			return plugin{}, fmt.Errorf("plug-in %s: %w", path, err)
+		}
+		if seenColumns[column.id] {
+			return plugin{}, fmt.Errorf("plug-in %s: duplicate column %q", path, column.id)
+		}
+		seenColumns[column.id] = true
+		result.columns = append(result.columns, column)
+	}
+
+	seenKeys := make(map[string]bool)
+	for _, rawHotkey := range raw.Hotkeys {
+		hotkey, err := buildPluginHotkey(rawHotkey.Key, rawHotkey.Description, rawHotkey.Command, rawHotkey.Reload)
+		if err != nil {
+			return plugin{}, fmt.Errorf("plug-in %s: %w", path, err)
+		}
+		if seenKeys[hotkey.key] {
+			return plugin{}, fmt.Errorf("plug-in %s: duplicate hotkey %q", path, hotkey.key)
+		}
+		seenKeys[hotkey.key] = true
+		result.hotkeys = append(result.hotkeys, hotkey)
+	}
+	return result, nil
+}
+
+func buildPluginColumn(id, header, value string, truncate, width *int) (pluginColumn, error) {
+	id = strings.ToLower(strings.TrimSpace(id))
+	if id == "" {
+		return pluginColumn{}, fmt.Errorf("column id is required")
+	}
+	if !pluginColumnIDPattern.MatchString(id) {
+		return pluginColumn{}, fmt.Errorf("column id %q must be lowercase letters, digits, dashes, or underscores", id)
+	}
+	if isColumn(columnID(id)) {
+		return pluginColumn{}, fmt.Errorf("column %q conflicts with a built-in column", id)
+	}
+	if !slices.Contains(pluginValueTypes, value) {
+		return pluginColumn{}, fmt.Errorf("column %q: value must be one of md5, sha1, or sha256", id)
+	}
+	column := pluginColumn{id: columnID(id), header: header, value: value}
+	if column.header == "" {
+		column.header = strings.ToUpper(id)
+	}
+	if truncate != nil {
+		if *truncate < 0 {
+			return pluginColumn{}, fmt.Errorf("column %q: truncate must not be negative", id)
+		}
+		column.truncate = *truncate
+	}
+	if width != nil {
+		if *width < 1 {
+			return pluginColumn{}, fmt.Errorf("column %q: width must be at least 1", id)
+		}
+		column.width = *width
+	}
+	return column, nil
+}
+
+func buildPluginHotkey(key, description, command string, reload bool) (pluginHotkey, error) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return pluginHotkey{}, fmt.Errorf("hotkey key is required")
+	}
+	if builtinHotkeyKeys[key] {
+		return pluginHotkey{}, fmt.Errorf("hotkey %q conflicts with a built-in key", key)
+	}
+	command = strings.TrimSpace(command)
+	if command == "" {
+		return pluginHotkey{}, fmt.Errorf("hotkey %q: command is required", key)
+	}
+	return pluginHotkey{key: key, description: description, command: command, reload: reload}, nil
+}
+
+// builtinHotkeyKeys lists the keys the standard tool already handles. Plug-in
+// hotkeys must not shadow them.
+var builtinHotkeyKeys = map[string]bool{
+	"ctrl+c": true, "q": true, "up": true, "k": true, "down": true, "j": true,
+	"enter": true, "backspace": true, "tab": true, " ": true, "/": true,
+	"n": true, "d": true, "t": true, "s": true, "c": true, "m": true, "r": true,
+	"ctrl+r": true, "?": true, "v": true, "u": true, "y": true, "Y": true,
+	"esc": true, "escape": true,
+}
+
+// computePluginValues calculates every plug-in column value for one entry.
+// Values are precomputed at directory-load time (inside the asynchronous load
+// command) and cached on the entry, so rendering never hashes files.
+func computePluginValues(item entry, columns []pluginColumn) map[columnID]string {
+	if len(columns) == 0 {
+		return nil
+	}
+	values := make(map[columnID]string, len(columns))
+	for _, column := range columns {
+		values[column.id] = computePluginColumnValue(item, column)
+	}
+	return values
+}
+
+func computePluginColumnValue(item entry, column pluginColumn) string {
+	if item.isDir || item.isParent || item.isReturn {
+		return "-"
+	}
+	file, err := os.Open(item.path)
+	if err != nil {
+		return "ERR"
+	}
+	defer file.Close()
+	var digest hash.Hash
+	switch column.value {
+	case pluginValueMD5:
+		digest = md5.New()
+	case pluginValueSHA1:
+		digest = sha1.New()
+	case pluginValueSHA256:
+		digest = sha256.New()
+	default:
+		return "ERR"
+	}
+	if _, err := io.Copy(digest, file); err != nil {
+		return "ERR"
+	}
+	value := hex.EncodeToString(digest.Sum(nil))
+	if column.truncate > 0 && column.truncate < len(value) {
+		value = value[:column.truncate]
+	}
+	return value
+}
+
+// expandHotkeyCommand substitutes the supported placeholders in a hotkey
+// command: {path}, {name}, and {dir}.
+func expandHotkeyCommand(command string, item entry, dir string) string {
+	command = strings.ReplaceAll(command, "{path}", item.path)
+	command = strings.ReplaceAll(command, "{name}", item.name)
+	return strings.ReplaceAll(command, "{dir}", dir)
+}
+
+// runPluginCommand executes a hotkey command in dir with the selected entry.
+func runPluginCommand(hotkey pluginHotkey, item entry, dir string) error {
+	command := expandHotkeyCommand(hotkey.command, item, dir)
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" {
+		cmd = exec.Command("cmd", "/c", command)
+	} else {
+		cmd = exec.Command("sh", "-c", command)
+	}
+	cmd.Dir = dir
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		detail := strings.TrimSpace(string(output))
+		if detail == "" {
+			detail = err.Error()
+		}
+		if len(detail) > 200 {
+			detail = detail[:200] + "…"
+		}
+		return fmt.Errorf("%s", detail)
+	}
+	return nil
+}
+
+// pluginColumnsOf flattens the columns of all plug-ins in load order.
+func pluginColumnsOf(plugins []plugin) []pluginColumn {
+	var columns []pluginColumn
+	for _, item := range plugins {
+		columns = append(columns, item.columns...)
+	}
+	return columns
+}
+
+// pluginHotkeysOf flattens the hotkeys of all plug-ins in load order.
+func pluginHotkeysOf(plugins []plugin) []pluginHotkey {
+	var hotkeys []pluginHotkey
+	for _, item := range plugins {
+		hotkeys = append(hotkeys, item.hotkeys...)
+	}
+	return hotkeys
+}
+
+// pluginColumnIDs lists the column ids contributed by plug-ins.
+func pluginColumnIDs(plugins []plugin) []columnID {
+	var ids []columnID
+	for _, column := range pluginColumnsOf(plugins) {
+		ids = append(ids, column.id)
+	}
+	return ids
+}
+
+func pluginColumnByID(plugins []plugin, id columnID) *pluginColumn {
+	for i := range plugins {
+		for j := range plugins[i].columns {
+			if plugins[i].columns[j].id == id {
+				return &plugins[i].columns[j]
+			}
+		}
+	}
+	return nil
+}

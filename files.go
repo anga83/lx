@@ -33,6 +33,7 @@ type entry struct {
 	isSymlink       bool
 	rights          string
 	owner           string
+	pluginValues    map[columnID]string
 	err             string
 }
 
@@ -65,7 +66,7 @@ func filterEntries(entries []entry, query string) []entry {
 	return filtered
 }
 
-func loadEntries(dir string, computeDirectorySizes bool) ([]entry, error) {
+func loadEntries(dir string, computeDirectorySizes bool, pluginColumns []pluginColumn) ([]entry, error) {
 	items, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -120,6 +121,9 @@ func loadEntries(dir string, computeDirectorySizes bool) ([]entry, error) {
 		}
 		if infoErr != nil {
 			current.err = infoErr.Error()
+		}
+		if len(pluginColumns) > 0 {
+			current.pluginValues = computePluginValues(current, pluginColumns)
 		}
 		entries = append(entries, current)
 	}
