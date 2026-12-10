@@ -35,8 +35,9 @@ hotkeys:
 - Column values are computed per directory load, in the background. Files are
   hashed by content; directories show `-`; unreadable files show `ERR`.
 - `value: git` shows each entry's git status: `mod` (modified in the working
-  tree), `stg` (staged changes), `new` (untracked), or `ign` (ignored).
-  Unchanged entries show `—`; outside a git repository every row shows `-`.
+  tree), `stg` (staged changes), `new` (untracked), `ign` (ignored), or `ok`
+  (unchanged, i.e. committed in the current state). Outside a git repository
+  every row shows `-`.
   Directories aggregate the most significant status of their contents. The
   status is gathered once per directory load via `git status --porcelain`;
   git must be on PATH.

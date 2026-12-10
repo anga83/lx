@@ -293,6 +293,7 @@ func TestGitStatusColumn(t *testing.T) {
 	write(".gitignore", "ignored.txt\n")
 	write("tracked.txt", "one\n")
 	write("sub/inner.txt", "inner\n")
+	write("cleandir/f.txt", "clean\n")
 	git := func(args ...string) {
 		t.Helper()
 		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
@@ -301,7 +302,7 @@ func TestGitStatusColumn(t *testing.T) {
 		}
 	}
 	git("init")
-	git("add", ".gitignore", "tracked.txt", "sub/inner.txt")
+	git("add", ".gitignore", "tracked.txt", "sub/inner.txt", "cleandir/f.txt")
 	git("-c", "user.email=test@example.com", "-c", "user.name=test", "commit", "-m", "init")
 
 	// Worktree modification, a staged file, an untracked and an ignored one.
@@ -326,8 +327,9 @@ func TestGitStatusColumn(t *testing.T) {
 		{"staged file", entry{name: "staged.txt", path: filepath.Join(dir, "staged.txt")}, "stg"},
 		{"untracked file", entry{name: "untracked.txt", path: filepath.Join(dir, "untracked.txt")}, "new"},
 		{"ignored file", entry{name: "ignored.txt", path: filepath.Join(dir, "ignored.txt")}, "ign"},
-		{"clean file", entry{name: ".gitignore", path: filepath.Join(dir, ".gitignore")}, "—"},
+		{"clean file", entry{name: ".gitignore", path: filepath.Join(dir, ".gitignore")}, "ok"},
 		{"directory aggregates", entry{name: "sub", path: filepath.Join(dir, "sub"), isDir: true}, "mod"},
+		{"clean directory", entry{name: "cleandir", path: filepath.Join(dir, "cleandir"), isDir: true}, "ok"},
 	}
 	for _, test := range tests {
 		if got := computePluginColumnValue(test.item, column, info); got != test.want {

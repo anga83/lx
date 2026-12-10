@@ -359,8 +359,8 @@ func gitStatusLabel(xy string) string {
 }
 
 // valueFor returns the git status label for one entry: "-" outside a
-// repository, "—" for unchanged entries, and the most significant label for
-// directories (which aggregates the status of their contents).
+// repository, "ok" for unchanged (committed) entries, and the most significant
+// label for directories (which aggregates the status of their contents).
 func (g *gitInfo) valueFor(item entry) string {
 	if g == nil || !g.ok {
 		return "-"
@@ -374,7 +374,7 @@ func (g *gitInfo) valueFor(item entry) string {
 	if label := g.status[item.name]; label != "" {
 		return label
 	}
-	return "—"
+	return "ok"
 }
 
 // directoryLabel aggregates the status of a directory's contents, preferring
@@ -407,7 +407,7 @@ func (g *gitInfo) directoryLabel(name string) string {
 	case hasIgn:
 		return "ign"
 	}
-	return "—"
+	return "ok"
 }
 
 // pluginNeedsGitStatus reports whether any column computes git status, so the
