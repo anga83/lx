@@ -234,7 +234,9 @@ optional MD5 column, `git.yml` adds an optional column with each entry's
 git status, and `lines.yml` demonstrates a command-based column that counts
 lines. Plug-ins can declare `variables:` with defaults that you override per
 plug-in from `config.yml` (`plugins:` key), so a shipped plug-in can be tuned
-without editing its file. The format is documented in
+without editing its file. Hotkeys can ask for a value (`input:`), require a
+confirmation, chain several commands, and run only for files or directories.
+The format is documented in
 [`plug-ins/Plug-ins.md`](plug-ins/Plug-ins.md).
 
 Instead of copying files by hand, `lx --install-plug-ins` connects to the

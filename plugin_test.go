@@ -290,7 +290,7 @@ func TestRunPluginCommand(t *testing.T) {
 	}
 
 	hotkey := pluginHotkey{command: copyCommand("{name}", "{name}.copy")}
-	if err := runPluginCommand(hotkey, item, dir); err != nil {
+	if err := runPluginCommand(hotkey, item, dir, ""); err != nil {
 		t.Fatalf("runPluginCommand: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "hello.txt.copy")); err != nil {
@@ -298,13 +298,13 @@ func TestRunPluginCommand(t *testing.T) {
 	}
 
 	failing := pluginHotkey{command: `exit 3`}
-	err := runPluginCommand(failing, item, dir)
+	err := runPluginCommand(failing, item, dir, "")
 	if err == nil || !strings.Contains(err.Error(), "3") {
 		t.Errorf("failing command error = %v, want the command's exit status", err)
 	}
 
 	missing := pluginHotkey{command: `lx-plugin-definitely-not-on-path-xyz`}
-	if err := runPluginCommand(missing, item, dir); err == nil {
+	if err := runPluginCommand(missing, item, dir, ""); err == nil {
 		t.Error("missing binary should fail")
 	}
 }
@@ -888,5 +888,244 @@ func TestPlugInVariablesValidation(t *testing.T) {
 				t.Errorf("loadPluginFile error = %v, want it to contain %q", err, test.want)
 			}
 		})
+	}
+}
+
+// Phase 3 hotkey ergonomics: validation of the new hotkey fields.
+func TestBuildPluginHotkeyErgonomics(t *testing.T) {
+	tests := []struct {
+		name    string
+		hotkey  pluginHotkey
+		wantErr string
+	}{
+		{"command and commands", pluginHotkey{key: "z", command: "true", commands: []string{"true"}}, "either command or commands"},
+		{"neither command nor commands", pluginHotkey{key: "z"}, "command is required"},
+		{"empty commands entry", pluginHotkey{key: "z", commands: []string{"true", "  "}}, "must not contain empty entries"},
+		{"bad if value", pluginHotkey{key: "z", command: "true", runOn: "symlink"}, "if must be file or dir"},
+		{"valid command list", pluginHotkey{key: "z", commands: []string{"true", " true "}}, ""},
+		{"valid everything", pluginHotkey{key: "z", commands: []string{"true"}, input: "Name?", confirm: true, shell: "sh -c", runOn: "dir", reload: true}, ""},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			h := test.hotkey
+			got, err := buildPluginHotkey(h.key, h.description, h.command, h.commands, h.input, h.confirm, h.shell, h.runOn, h.reload)
+			if test.wantErr == "" {
+				if err != nil {
+					t.Fatalf("buildPluginHotkey: %v", err)
+				}
+				if len(h.commands) > 0 && len(got.commands) != len(h.commands) {
+					t.Errorf("commands = %q, want %q preserved", got.commands, h.commands)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), test.wantErr) {
+				t.Errorf("buildPluginHotkey error = %v, want it to contain %q", err, test.wantErr)
+			}
+		})
+	}
+}
+
+func TestPluginHotkeyRunsOn(t *testing.T) {
+	file := entry{name: "f.txt", path: "/tmp/f.txt"}
+	dir := entry{name: "d", path: "/tmp/d", isDir: true}
+	tests := []struct {
+		runOn string
+		file  bool
+		dir   bool
+	}{
+		{"", true, true},
+		{"file", true, false},
+		{"dir", false, true},
+	}
+	for _, test := range tests {
+		hotkey := pluginHotkey{runOn: test.runOn}
+		if got := hotkey.runsOn(file); got != test.file {
+			t.Errorf("runOn %q on a file = %v, want %v", test.runOn, got, test.file)
+		}
+		if got := hotkey.runsOn(dir); got != test.dir {
+			t.Errorf("runOn %q on a directory = %v, want %v", test.runOn, got, test.dir)
+		}
+	}
+}
+
+// A commands: list runs sequentially and stops at the first failure; earlier
+// steps' effects persist and the error names the failed step.
+func TestRunPluginCommandList(t *testing.T) {
+	dir := t.TempDir()
+	item := entry{name: "hello.txt", path: filepath.Join(dir, "hello.txt")}
+	if err := os.WriteFile(item.path, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hotkey := pluginHotkey{
+		commands: []string{
+			copyCommand("{name}", "first.copy"),
+			"exit 1",
+			copyCommand("{name}", "third.copy"),
+		},
+	}
+	err := runPluginCommand(hotkey, item, dir, "")
+	if err == nil || !strings.Contains(err.Error(), "step 2") {
+		t.Fatalf("runPluginCommand error = %v, want the failing step named", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "first.copy")); err != nil {
+		t.Errorf("the first step's effect must persist: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "third.copy")); !os.IsNotExist(err) {
+		t.Errorf("steps after the failure must not run: %v", err)
+	}
+}
+
+// The {input} placeholder expands to the value typed at the input: prompt.
+func TestRunPluginCommandInput(t *testing.T) {
+	dir := t.TempDir()
+	item := entry{name: "hello.txt", path: filepath.Join(dir, "hello.txt")}
+	if err := os.WriteFile(item.path, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hotkey := pluginHotkey{command: copyCommand("{name}", "{input}"), input: "Target"}
+	if err := runPluginCommand(hotkey, item, dir, "renamed.txt"); err != nil {
+		t.Fatalf("runPluginCommand: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "renamed.txt")); err != nil {
+		t.Fatalf("command did not use the input value: %v", err)
+	}
+}
+
+// The shell: override replaces the platform default interpreter.
+func TestRunPluginCommandShellOverride(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix shell override")
+	}
+	dir := t.TempDir()
+	item := entry{name: "hello.txt", path: filepath.Join(dir, "hello.txt")}
+	if err := os.WriteFile(item.path, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hotkey := pluginHotkey{command: copyCommand("{name}", "shelled.txt"), shell: "sh -c"}
+	if err := runPluginCommand(hotkey, item, dir, ""); err != nil {
+		t.Fatalf("runPluginCommand with shell override: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "shelled.txt")); err != nil {
+		t.Fatalf("shell override did not run the command: %v", err)
+	}
+}
+
+// confirm: and input: turn the hotkey into a two-step flow: y confirms, the
+// typed value becomes {input}, Esc cancels.
+func TestPluginHotkeyConfirmAndInputFlow(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "note.txt"), []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := defaultConfig()
+	command := `touch "{input}"`
+	if runtime.GOOS == "windows" {
+		command = `type nul > "{input}"`
+	}
+	config.plugins = []plugin{{name: "creator", hotkeys: []pluginHotkey{{
+		key: "z", description: "create a file", command: command,
+		input: "New file", confirm: true,
+	}}}}
+	m := newModelWithConfig(dir, config)
+	entries, err := loadEntries(dir, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.entries = entries
+	m.loading = false
+	m.width, m.height = 80, 24
+	for i, item := range entries {
+		if item.name == "note.txt" {
+			m.cursor = i
+		}
+	}
+
+	// First press: only the confirmation appears.
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}})
+	if cmd != nil {
+		t.Fatal("a confirming hotkey must not run before y")
+	}
+	m2 := updated.(model)
+	if !strings.Contains(m2.View(), `Run "create a file"?`) {
+		t.Errorf("view should ask for confirmation:\n%s", m2.View())
+	}
+	// n cancels.
+	updated, cmd = m2.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+	if cmd != nil {
+		t.Fatal("n must cancel the prompt")
+	}
+	m2 = updated.(model)
+	if m2.pluginPromptHotkey != nil {
+		t.Fatal("n must clear the prompt")
+	}
+	// Second round: y moves to the input prompt, the typed value runs.
+	updated, _ = m2.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}})
+	m2 = updated.(model)
+	updated, cmd = m2.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	if cmd != nil {
+		t.Fatal("y on a confirming hotkey with input: must open the prompt first")
+	}
+	m2 = updated.(model)
+	if !m2.pluginInputActive || !strings.Contains(m2.View(), "New file: ") {
+		t.Errorf("y should open the input prompt:\n%s", m2.View())
+	}
+	for _, r := range "made.txt" {
+		updated, _ = m2.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m2 = updated.(model)
+	}
+	updated, cmd = m2.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("Enter should run the hotkey")
+	}
+	result, ok := cmd().(pluginResultMsg)
+	if !ok {
+		t.Fatalf("hotkey command returned %#v, want pluginResultMsg", cmd())
+	}
+	if result.err != nil {
+		t.Fatalf("hotkey failed: %v", result.err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "made.txt")); err != nil {
+		t.Fatalf("the input value did not reach the command: %v", err)
+	}
+	m3 := updated.(model)
+	if m3.pluginPromptHotkey != nil || m3.pluginInput != "" {
+		t.Errorf("running the hotkey must clear the prompt state")
+	}
+}
+
+// The if: condition excludes entry kinds with a status-line hint instead of
+// running or silently ignoring the hotkey.
+func TestPluginHotkeyIfGuard(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	config := defaultConfig()
+	config.plugins = []plugin{{name: "filer", hotkeys: []pluginHotkey{{
+		key: "z", description: "only files", command: "true", runOn: "file",
+	}}}}
+	m := newModelWithConfig(dir, config)
+	entries, err := loadEntries(dir, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.entries = entries
+	m.loading = false
+	m.width, m.height = 80, 24
+	for i, item := range entries {
+		if item.name == "sub" {
+			m.cursor = i
+		}
+	}
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}})
+	if cmd == nil {
+		t.Fatal("the guard should still return the flash-clear command")
+	}
+	if _, isResult := cmd().(pluginResultMsg); isResult {
+		t.Fatal("a hotkey excluded by its if: must not run on a directory")
+	}
+	m2 := updated.(model)
+	if !strings.Contains(m2.flash, "only runs on files") {
+		t.Errorf("flash = %q, want the if: hint", m2.flash)
 	}
 }

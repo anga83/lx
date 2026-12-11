@@ -53,7 +53,17 @@ hotkeys:
   - key: z             # required, must not be a built-in key or another
                        # plug-in's key; conflicts are skipped with a warning
     description: zip selection  # optional, shown in the help and status line
-    command: zip -r "{name}.zip" "{name}"  # required, run through sh -c (cmd /c on Windows)
+    command: zip -r "{name}.zip" "{name}"  # required (or commands: below),
+                       # run through sh -c (cmd /c on Windows)
+    commands:          # optional alternative to command: steps run
+      - mkdir -p out   # sequentially in the browsed directory and the first
+      - cp "{name}" out/  # failing step aborts the list
+    input: Branch name # optional: ask for a value first; it expands as
+                       # {input} in the command(s)
+    confirm: true      # optional: require a y/n confirmation before running
+    if: dir            # optional: only run for files ("file") or
+                       # directories ("dir")
+    shell: pwsh -NoProfile -Command  # optional interpreter override
     reload: true       # optional, re-read the directory after the command succeeds
 ```
 
@@ -120,6 +130,29 @@ hotkeys:
     reload: true
 ```
 
+## Hotkey ergonomics
+
+Beyond a plain `command:`, a hotkey can ask, guard, chain, and switch the
+interpreter:
+
+- `input: <prompt>` asks for a value before running; the typed value expands
+  as `{input}` in the command or command list — quote it yourself, like the
+  other placeholders. `Enter` runs, `Esc` cancels.
+- `confirm: true` asks `Run "<description>"?` first: `y`/`Enter` runs,
+  `n`/`Esc` cancels. With both `confirm:` and `input:`, lx asks first and
+  then prompts for the value.
+- `commands:` is a list of steps run sequentially in the browsed directory;
+  the first failing step aborts the list and the error names it
+  (`step 2: ...`). Use either `command:` or `commands:`, not both.
+- `if: file` or `if: dir` runs the hotkey only for files or directories; on
+  the other kind the status line shows a hint instead of running it.
+- `shell:` overrides the interpreter: the string is split on spaces and the
+  command is passed as its single final argument — for example
+  `shell: pwsh -NoProfile -Command` on Windows. The default is `sh -c` on
+  Unix-like systems and `cmd /c` on Windows.
+- Plug-in variables (see above) are substituted into `command:`, `commands:`,
+  and the `input:` prompt text.
+
 ## Semantics
 
 - Column values are computed per directory load, in the background. Hash
@@ -147,8 +180,9 @@ hotkeys:
   browsed directory. Quote placeholders yourself, as in the example above.
 - `reload: true` refreshes the listing after the command succeeds, for
   commands that create, change, or delete files.
-- Hotkey commands run with the user's shell; there is no multi-select and no
-  input dialog in this version. Keep commands non-interactive.
+- Hotkey commands run with the user's shell or the hotkey's `shell:` override.
+  `input:` and `confirm:` prompts happen in the status line. Keep commands
+  non-interactive; there is no multi-select in this version.
 
 ## Minimal examples
 

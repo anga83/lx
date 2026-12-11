@@ -1,10 +1,17 @@
 # Changelog
 
-## [Unreleased]
+## [1.5.5] - 2026-12-11
 
 ### Added
 
-- Plug-in variables (plug-in roadmap Phase 2): a `variables:` map in the
+- Hotkey ergonomics (plug-in roadmap Phase 3): plug-in hotkeys gain `input:`
+  (prompt for a value before running; it expands as `{input}`), `confirm:`
+  (a y/n confirmation in the status line), `commands:` (a list of steps run
+  sequentially with early exit; the error names the failing step), `if:
+  file|dir` (run only for files or directories, with a hint otherwise), and
+  `shell:` (interpreter override, for example PowerShell on Windows).
+- Plug-in variables and templating (plug-in roadmap Phase 2): a `variables:`
+  map in the
   plug-in YAML declares defaults that are substituted as `{name}` into column
   headers, column commands, and hotkey commands. Users tune a plug-in without
   editing its file, via `config.yml`:

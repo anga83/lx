@@ -49,6 +49,11 @@ type model struct {
 	selectAfterLoad       string
 	pluginColumns         []pluginColumn
 	pluginHotkeys         []pluginHotkey
+	pluginPromptHotkey    *pluginHotkey
+	pluginPromptEntry     entry
+	pluginConfirm         bool
+	pluginInputActive     bool
+	pluginInput           string
 	flash                 string
 	flashSeq              int
 	warning               string
@@ -82,13 +87,10 @@ type pluginResultMsg struct {
 	reload bool
 }
 
-func runPluginHotkeyCmd(hotkey pluginHotkey, item entry, dir string) tea.Cmd {
-	label := hotkey.description
-	if label == "" {
-		label = hotkey.key
-	}
+func runPluginHotkeyCmd(hotkey pluginHotkey, item entry, dir, input string) tea.Cmd {
+	label := hotkey.label()
 	return func() tea.Msg {
-		return pluginResultMsg{label: label, err: runPluginCommand(hotkey, item, dir), reload: hotkey.reload}
+		return pluginResultMsg{label: label, err: runPluginCommand(hotkey, item, dir, input), reload: hotkey.reload}
 	}
 }
 
@@ -142,6 +144,24 @@ func newModelWithConfig(dir string, config appConfig) model {
 		warning:               strings.Join(config.pluginWarnings, " · "),
 		loading:               true, err: initialErr,
 	}
+}
+
+// runPendingPlugin starts the hotkey waiting in the confirm/input prompt with
+// the value the user typed, and clears the prompt state.
+func (m *model) runPendingPlugin() tea.Cmd {
+	hotkey := *m.pluginPromptHotkey
+	item := m.pluginPromptEntry
+	input := m.pluginInput
+	m.clearPluginPrompt()
+	return runPluginHotkeyCmd(hotkey, item, m.dir, input)
+}
+
+func (m *model) clearPluginPrompt() {
+	m.pluginPromptHotkey = nil
+	m.pluginPromptEntry = entry{}
+	m.pluginConfirm = false
+	m.pluginInputActive = false
+	m.pluginInput = ""
 }
 
 func (m *model) clearSymlinkReturn() {
@@ -322,6 +342,45 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
+		if m.pluginPromptHotkey != nil {
+			// A plug-in hotkey is waiting: either for a y/n confirmation or
+			// for the value of its input: prompt.
+			if m.pluginConfirm {
+				switch strings.ToLower(msg.String()) {
+				case "y", "enter":
+					m.pluginConfirm = false
+					if m.pluginPromptHotkey.input != "" {
+						m.pluginInputActive = true
+						m.pluginInput = ""
+						return m, nil
+					}
+					return m, m.runPendingPlugin()
+				case "n", "esc", "escape":
+					m.clearPluginPrompt()
+				}
+				return m, nil
+			}
+			if m.pluginInputActive {
+				switch msg.String() {
+				case "esc", "escape":
+					m.clearPluginPrompt()
+				case "enter":
+					return m, m.runPendingPlugin()
+				case "backspace":
+					runes := []rune(m.pluginInput)
+					if len(runes) > 0 {
+						m.pluginInput = string(runes[:len(runes)-1])
+					}
+				default:
+					if msg.Type == tea.KeyRunes && len(msg.Runes) > 0 {
+						m.pluginInput += string(msg.Runes)
+					} else if msg.String() == " " {
+						m.pluginInput += " "
+					}
+				}
+				return m, nil
+			}
+		}
 		if m.columnsDialog {
 			switch msg.String() {
 			case "esc", "escape", "enter", "v":
@@ -389,7 +448,26 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			selected := entries[m.cursor]
-			return m, runPluginHotkeyCmd(*hotkey, selected, m.dir)
+			if !hotkey.runsOn(selected) {
+				// The if: condition excludes this entry kind; tell the user
+				// instead of silently doing nothing.
+				m.flash = fmt.Sprintf("%s only runs on %ss", hotkey.label(), hotkey.runOn)
+				m.flashSeq++
+				return m, flashClearCmd(m.flashSeq)
+			}
+			if hotkey.confirm || hotkey.input != "" {
+				copied := *hotkey
+				m.pluginPromptHotkey = &copied
+				m.pluginPromptEntry = selected
+				if hotkey.confirm {
+					m.pluginConfirm = true
+				} else {
+					m.pluginInputActive = true
+					m.pluginInput = ""
+				}
+				return m, nil
+			}
+			return m, runPluginHotkeyCmd(*hotkey, selected, m.dir, "")
 		}
 		switch msg.String() {
 		case "ctrl+c", "q":
@@ -723,6 +801,14 @@ func (m model) View() string {
 	}
 	if m.openPrompt {
 		status = fmt.Sprintf("Open %q with default application?  y yes · n no", m.openPromptName)
+	}
+	if m.pluginPromptHotkey != nil {
+		switch {
+		case m.pluginConfirm:
+			status = fmt.Sprintf("Run %q?  y yes · n no", m.pluginPromptHotkey.label())
+		case m.pluginInputActive:
+			status = fmt.Sprintf("%s: %s · Enter run · Esc cancel", m.pluginPromptHotkey.input, m.pluginInput)
+		}
 	}
 	lines = append(lines, fit(status, width))
 	return strings.Join(lines, "\n")

@@ -54,6 +54,11 @@ type pluginHotkey struct {
 	key         string
 	description string
 	command     string
+	commands    []string
+	input       string
+	confirm     bool
+	shell       string
+	runOn       string
 	reload      bool
 }
 
@@ -80,10 +85,15 @@ type pluginFile struct {
 		Width    *int   `yaml:"width"`
 	} `yaml:"columns"`
 	Hotkeys []struct {
-		Key         string `yaml:"key"`
-		Description string `yaml:"description"`
-		Command     string `yaml:"command"`
-		Reload      bool   `yaml:"reload"`
+		Key         string   `yaml:"key"`
+		Description string   `yaml:"description"`
+		Command     string   `yaml:"command"`
+		Commands    []string `yaml:"commands"`
+		Input       string   `yaml:"input"`
+		Confirm     bool     `yaml:"confirm"`
+		Shell       string   `yaml:"shell"`
+		If          string   `yaml:"if"`
+		Reload      bool     `yaml:"reload"`
 	} `yaml:"hotkeys"`
 }
 
@@ -213,7 +223,7 @@ func loadPluginFile(path string) (plugin, []string, error) {
 			warnings = append(warnings, fmt.Sprintf("plug-in %s: hotkey %q is already used by a built-in key and is ignored", pluginLabel(result, path), key))
 			continue
 		}
-		hotkey, err := buildPluginHotkey(rawHotkey.Key, rawHotkey.Description, rawHotkey.Command, rawHotkey.Reload)
+		hotkey, err := buildPluginHotkey(rawHotkey.Key, rawHotkey.Description, rawHotkey.Command, rawHotkey.Commands, rawHotkey.Input, rawHotkey.Confirm, rawHotkey.Shell, rawHotkey.If, rawHotkey.Reload)
 		if err != nil {
 			return plugin{}, nil, fmt.Errorf("plug-in %s: %w", pluginLabel(result, path), err)
 		}
@@ -282,7 +292,10 @@ func buildPluginColumn(id, header, value, command string, truncate, width *int) 
 	return column, nil
 }
 
-func buildPluginHotkey(key, description, command string, reload bool) (pluginHotkey, error) {
+// pluginRunOnValues lists the accepted values for a hotkey's if: condition.
+var pluginRunOnValues = []string{"file", "dir"}
+
+func buildPluginHotkey(key, description, command string, commands []string, input string, confirm bool, shell, runOn string, reload bool) (pluginHotkey, error) {
 	key = strings.TrimSpace(key)
 	if key == "" {
 		return pluginHotkey{}, fmt.Errorf("hotkey key is required")
@@ -291,10 +304,53 @@ func buildPluginHotkey(key, description, command string, reload bool) (pluginHot
 		return pluginHotkey{}, fmt.Errorf("hotkey %q conflicts with a built-in key", key)
 	}
 	command = strings.TrimSpace(command)
-	if command == "" {
-		return pluginHotkey{}, fmt.Errorf("hotkey %q: command is required", key)
+	if command != "" && len(commands) > 0 {
+		return pluginHotkey{}, fmt.Errorf("hotkey %q: use either command or commands, not both", key)
 	}
-	return pluginHotkey{key: key, description: description, command: command, reload: reload}, nil
+	if command == "" {
+		trimmed := make([]string, 0, len(commands))
+		for _, item := range commands {
+			item = strings.TrimSpace(item)
+			if item == "" {
+				return pluginHotkey{}, fmt.Errorf("hotkey %q: commands must not contain empty entries", key)
+			}
+			trimmed = append(trimmed, item)
+		}
+		if len(trimmed) == 0 {
+			return pluginHotkey{}, fmt.Errorf("hotkey %q: command is required", key)
+		}
+		commands = trimmed
+	}
+	runOn = strings.TrimSpace(runOn)
+	if runOn != "" && !slices.Contains(pluginRunOnValues, runOn) {
+		return pluginHotkey{}, fmt.Errorf("hotkey %q: if must be file or dir", key)
+	}
+	return pluginHotkey{
+		key: key, description: description, command: command, commands: commands,
+		input: strings.TrimSpace(input), confirm: confirm,
+		shell: strings.TrimSpace(shell), runOn: runOn, reload: reload,
+	}, nil
+}
+
+// runsOn reports whether a hotkey applies to the entry, per its optional
+// if: condition: "file" restricts it to files, "dir" to directories.
+func (h pluginHotkey) runsOn(item entry) bool {
+	switch h.runOn {
+	case "file":
+		return !item.isDir
+	case "dir":
+		return item.isDir
+	default:
+		return true
+	}
+}
+
+// label returns the name shown in confirmations and error messages.
+func (h pluginHotkey) label() string {
+	if h.description != "" {
+		return h.description
+	}
+	return h.key
 }
 
 // plugInReservedVariables lists the per-entry placeholders; a plug-in variable
@@ -378,6 +434,10 @@ func applyPluginVariables(plugins []plugin, overrides map[string]map[string]stri
 		copy(hotkeys, p.hotkeys)
 		for j := range hotkeys {
 			hotkeys[j].command = substitutePlugInVariables(hotkeys[j].command, variables)
+			for k, item := range hotkeys[j].commands {
+				hotkeys[j].commands[k] = substitutePlugInVariables(item, variables)
+			}
+			hotkeys[j].input = substitutePlugInVariables(hotkeys[j].input, variables)
 		}
 		p.columns = columns
 		p.hotkeys = hotkeys
@@ -485,7 +545,7 @@ func computePluginCommandValue(column pluginColumn, item entry, dir string) stri
 	command := expandHotkeyCommand(column.command, item, dir)
 	ctx, cancel := context.WithTimeout(context.Background(), pluginCommandTimeout)
 	defer cancel()
-	cmd := pluginShellCommandContext(ctx, command, dir)
+	cmd := pluginShellCommandContext(ctx, command, dir, "")
 	output, err := cmd.Output()
 	value := strings.TrimSpace(string(output))
 	if ctx.Err() != nil {
@@ -698,21 +758,36 @@ func expandHotkeyCommand(command string, item entry, dir string) string {
 	return strings.ReplaceAll(command, "{dir}", dir)
 }
 
-// runPluginCommand executes a hotkey command in dir with the selected entry,
-// through sh -c on Unix-like systems and cmd /c on Windows.
-func runPluginCommand(hotkey pluginHotkey, item entry, dir string) error {
-	command := expandHotkeyCommand(hotkey.command, item, dir)
-	cmd := pluginShellCommand(command, dir)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		detail := strings.TrimSpace(string(output))
-		if detail == "" {
-			detail = err.Error()
+// runPluginCommand executes a hotkey in dir with the selected entry, through
+// the hotkey's shell (sh -c on Unix-like systems, cmd /c on Windows, or the
+// shell: override). With commands:, the steps run sequentially and the first
+// failure aborts the list. input is the value the user typed for an input:
+// prompt; it expands as {input} after the entry placeholders.
+func runPluginCommand(hotkey pluginHotkey, item entry, dir, input string) error {
+	steps := []string{hotkey.command}
+	if len(hotkey.commands) > 0 {
+		steps = hotkey.commands
+	}
+	for i, step := range steps {
+		command := expandHotkeyCommand(step, item, dir)
+		if hotkey.input != "" {
+			command = strings.ReplaceAll(command, "{input}", input)
 		}
-		if len(detail) > 200 {
-			detail = detail[:200] + "…"
+		cmd := pluginShellCommandContext(context.Background(), command, dir, hotkey.shell)
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			detail := strings.TrimSpace(string(output))
+			if detail == "" {
+				detail = err.Error()
+			}
+			if len(detail) > 200 {
+				detail = detail[:200] + "…"
+			}
+			if len(steps) > 1 {
+				return fmt.Errorf("step %d: %s", i+1, detail)
+			}
+			return fmt.Errorf("%s", detail)
 		}
-		return fmt.Errorf("%s", detail)
 	}
 	return nil
 }
