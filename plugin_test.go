@@ -742,3 +742,151 @@ func TestColumnsDialogLetterKeys(t *testing.T) {
 		t.Errorf("tenth column should be labeled with key a:\n%s", view)
 	}
 }
+
+// Phase 2 plug-in variables: a plug-in declares defaults in a variables: map,
+// the config's plugins: key overrides them per plug-in, and the resolved
+// values are substituted into column headers, column commands, and hotkey
+// commands. The per-entry placeholders and shell braces are left alone.
+func TestPlugInVariablesDefaultsAndOverrides(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("relies on the HOME environment variable")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".config", "lx", "plug-ins")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	content := `name: var_demo
+version: v0.1
+variables:
+  hash-length: 8
+  label: LEN
+columns:
+  - id: vhash
+    header: "MD5-{label}"
+    value: command
+    command: echo "{path}" | awk '{print substr($1, 1, {hash-length})}'
+hotkeys:
+  - key: o
+    command: echo "{label} {hash-length} {dir} {unknown}"
+`
+	path := filepath.Join(dir, "var_demo.yml")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	plugins, _, err := loadPlugins()
+	if err != nil {
+		t.Fatalf("loadPlugins: %v", err)
+	}
+	if len(plugins) != 1 {
+		t.Fatalf("loadPlugins = %#v, want the var_demo plug-in", plugins)
+	}
+	if plugins[0].variables["hash-length"] != "8" || plugins[0].variables["label"] != "LEN" {
+		t.Fatalf("variables = %#v, want hash-length 8 and label LEN", plugins[0].variables)
+	}
+	// Raw commands are untouched at load time; substitution happens when the
+	// config resolves the variables.
+	if !strings.Contains(plugins[0].columns[0].command, "{hash-length}") {
+		t.Fatalf("command = %q, want the raw template", plugins[0].columns[0].command)
+	}
+
+	configPath := filepath.Join(home, ".config", "lx", "config.yml")
+	// Without a plugins: key the defaults apply.
+	config, err := loadConfigFile(configPath, plugins...)
+	if err != nil {
+		t.Fatalf("loadConfigFile: %v", err)
+	}
+	column := config.plugins[0].columns[0]
+	if column.header != "MD5-LEN" {
+		t.Errorf("header = %q, want the substituted default", column.header)
+	}
+	if !strings.Contains(column.command, "substr($1, 1, 8)") {
+		t.Errorf("command = %q, want {hash-length} replaced by the default 8", column.command)
+	}
+	if !strings.Contains(column.command, `awk '{print substr($1, 1, 8)}'`) {
+		t.Errorf("command = %q, want shell braces and $1 preserved", column.command)
+	}
+	if !strings.Contains(column.command, `"{path}"`) {
+		t.Errorf("command = %q, want the {path} placeholder preserved", column.command)
+	}
+	hotkey := config.plugins[0].hotkeys[0]
+	if hotkey.command != `echo "LEN 8 {dir} {unknown}"` {
+		t.Errorf("hotkey command = %q, want {label}/{hash-length} replaced and {dir}/{unknown} preserved", hotkey.command)
+	}
+
+	// The plugins: key overrides the defaults; unquoted YAML scalars work.
+	override := "plugins:\n  var_demo:\n    variables:\n      hash-length: 32\n      label: FULL\n"
+	if err := os.WriteFile(configPath, []byte(override), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config, err = loadConfigFile(configPath, plugins...)
+	if err != nil {
+		t.Fatalf("loadConfigFile with overrides: %v", err)
+	}
+	if len(config.pluginWarnings) != 0 {
+		t.Errorf("warnings = %q, want none", config.pluginWarnings)
+	}
+	column = config.plugins[0].columns[0]
+	if column.header != "MD5-FULL" || !strings.Contains(column.command, "substr($1, 1, 32)") {
+		t.Errorf("header/command = %q / %q, want the overridden variables applied", column.header, column.command)
+	}
+}
+
+// Overrides for unknown plug-ins or unknown variables must not abort the
+// start: a plug-in can be disabled (renamed to .yml.off) while its config
+// block stays behind. They are reported as warnings instead.
+func TestPlugInVariablesUnknownOverridesWarn(t *testing.T) {
+	plugins := []plugin{
+		{name: "known", variables: map[string]string{"threshold": "10"}},
+	}
+	path := filepath.Join(t.TempDir(), "config.yml")
+	content := "plugins:\n  gone:\n    variables:\n      threshold: 5\n  known:\n    variables:\n      threshold: 20\n      typo: 1\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config, err := loadConfigFile(path, plugins...)
+	if err != nil {
+		t.Fatalf("loadConfigFile: %v", err)
+	}
+	joined := strings.Join(config.pluginWarnings, " · ")
+	for _, want := range []string{
+		`variables for unknown plug-in "gone" are ignored`,
+		`plug-in known: unknown variable "typo" is ignored`,
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("warnings = %q, want them to contain %q", joined, want)
+		}
+	}
+	if len(config.plugins) != 1 || len(config.plugins[0].columns) != 0 {
+		t.Errorf("plugins = %#v, want the known plug-in kept without columns", config.plugins)
+	}
+}
+
+// Invalid variable declarations in the plug-in YAML abort the load of that
+// plug-in with a clear error, like the rest of the schema validation.
+func TestPlugInVariablesValidation(t *testing.T) {
+	tests := []struct {
+		name     string
+		variable string
+		want     string
+	}{
+		{"reserved name", "path: x", `variable name "path" is reserved`},
+		{"bad pattern", "Hash-Len: x", `variable name "Hash-Len" must be lowercase`},
+		{"empty value", "len:", `variable "len" must have a value`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "demo.yml")
+			content := "name: demo\nvariables:\n  " + test.variable + "\n"
+			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, _, err := loadPluginFile(path)
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Errorf("loadPluginFile error = %v, want it to contain %q", err, test.want)
+			}
+		})
+	}
+}

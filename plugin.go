@@ -61,14 +61,16 @@ type plugin struct {
 	name        string
 	version     string
 	description string
+	variables   map[string]string
 	columns     []pluginColumn
 	hotkeys     []pluginHotkey
 }
 
 type pluginFile struct {
-	Name        string `yaml:"name"`
-	Version     string `yaml:"version"`
-	Description string `yaml:"description"`
+	Name        string         `yaml:"name"`
+	Version     string         `yaml:"version"`
+	Description string         `yaml:"description"`
+	Variables   map[string]any `yaml:"variables"`
 	Columns     []struct {
 		ID       string `yaml:"id"`
 		Header   string `yaml:"header"`
@@ -185,6 +187,12 @@ func loadPluginFile(path string) (plugin, []string, error) {
 	result := plugin{name: name, version: strings.TrimSpace(raw.Version), description: raw.Description}
 	var warnings []string
 
+	variables, err := buildPlugInVariables(raw.Variables)
+	if err != nil {
+		return plugin{}, nil, fmt.Errorf("plug-in %s: %w", pluginLabel(result, path), err)
+	}
+	result.variables = variables
+
 	seenColumns := make(map[columnID]bool)
 	for _, rawColumn := range raw.Columns {
 		column, err := buildPluginColumn(rawColumn.ID, rawColumn.Header, rawColumn.Value, rawColumn.Command, rawColumn.Truncate, rawColumn.Width)
@@ -287,6 +295,106 @@ func buildPluginHotkey(key, description, command string, reload bool) (pluginHot
 		return pluginHotkey{}, fmt.Errorf("hotkey %q: command is required", key)
 	}
 	return pluginHotkey{key: key, description: description, command: command, reload: reload}, nil
+}
+
+// plugInReservedVariables lists the per-entry placeholders; a plug-in variable
+// must not shadow them.
+var plugInReservedVariables = map[string]bool{"path": true, "name": true, "dir": true}
+
+// buildPlugInVariables validates a plug-in's declared variables and converts
+// their values to strings. Variable names follow the column id rules and must
+// not collide with the per-entry placeholders; YAML scalars such as numbers
+// or booleans are rendered with their literal text.
+func buildPlugInVariables(raw map[string]any) (map[string]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	variables := make(map[string]string, len(raw))
+	for name, value := range raw {
+		name = strings.TrimSpace(name)
+		if !pluginColumnIDPattern.MatchString(name) {
+			return nil, fmt.Errorf("variable name %q must be lowercase letters, digits, dashes, or underscores", name)
+		}
+		if plugInReservedVariables[name] {
+			return nil, fmt.Errorf("variable name %q is reserved for the entry placeholders {path}, {name}, and {dir}", name)
+		}
+		if text, ok := value.(string); ok {
+			variables[name] = text
+			continue
+		}
+		if value == nil {
+			return nil, fmt.Errorf("variable %q must have a value", name)
+		}
+		variables[name] = fmt.Sprintf("%v", value)
+	}
+	return variables, nil
+}
+
+// substitutePlugInVariables replaces {name} references to declared variables
+// with their resolved values. Anything else — including the per-entry
+// placeholders {path}, {name}, and {dir} and shell brace expressions — is left
+// untouched, so a typo in a variable name degrades to a literal placeholder
+// instead of breaking the command.
+func substitutePlugInVariables(text string, variables map[string]string) string {
+	names := make([]string, 0, len(variables))
+	for name := range variables {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		text = strings.ReplaceAll(text, "{"+name+"}", variables[name])
+	}
+	return text
+}
+
+// applyPluginVariables resolves each plug-in's variables (defaults from the
+// plug-in YAML, overridden by the config's plugins: key) and substitutes them
+// into the column headers, column commands, and hotkey commands. Overrides
+// for unknown plug-ins or variables are not fatal: they are reported as
+// warnings and ignored, so disabling a plug-in never breaks the start.
+// The plug-in slices are copied, so the caller's plug-ins stay untouched.
+func applyPluginVariables(plugins []plugin, overrides map[string]map[string]string, source string) []string {
+	var warnings []string
+	for i := range plugins {
+		p := &plugins[i]
+		variables := make(map[string]string, len(p.variables))
+		for name, value := range p.variables {
+			variables[name] = value
+		}
+		for name, value := range overrides[p.name] {
+			if _, declared := p.variables[name]; !declared {
+				warnings = append(warnings, fmt.Sprintf("config %s: plug-in %s: unknown variable %q is ignored", source, p.name, name))
+				continue
+			}
+			variables[name] = value
+		}
+		columns := make([]pluginColumn, len(p.columns))
+		copy(columns, p.columns)
+		for j := range columns {
+			columns[j].command = substitutePlugInVariables(columns[j].command, variables)
+			columns[j].header = substitutePlugInVariables(columns[j].header, variables)
+		}
+		hotkeys := make([]pluginHotkey, len(p.hotkeys))
+		copy(hotkeys, p.hotkeys)
+		for j := range hotkeys {
+			hotkeys[j].command = substitutePlugInVariables(hotkeys[j].command, variables)
+		}
+		p.columns = columns
+		p.hotkeys = hotkeys
+	}
+	for name := range overrides {
+		loaded := false
+		for i := range plugins {
+			if plugins[i].name == name {
+				loaded = true
+				break
+			}
+		}
+		if !loaded {
+			warnings = append(warnings, fmt.Sprintf("config %s: variables for unknown plug-in %q are ignored", source, name))
+		}
+	}
+	return warnings
 }
 
 // builtinHotkeyKeys lists the keys the standard tool already handles. Plug-in

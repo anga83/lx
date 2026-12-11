@@ -1,5 +1,24 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Plug-in variables (plug-in roadmap Phase 2): a `variables:` map in the
+  plug-in YAML declares defaults that are substituted as `{name}` into column
+  headers, column commands, and hotkey commands. Users tune a plug-in without
+  editing its file, via `config.yml`:
+
+  ```yaml
+  plugins:
+    md5:
+      variables:
+        hash-length: 8
+  ```
+
+  Unknown plug-ins or variables in `plugins:` are reported as warnings and
+  ignored.
+
 ## [1.5.4] - 2026-12-11
 
 ### Added

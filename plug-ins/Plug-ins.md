@@ -38,6 +38,9 @@ name: my-plugin        # optional, defaults to the file name without extension
 version: v0.1          # optional free-form version tag, shown in error messages
 description: One line  # optional
 
+variables:             # optional, see "Variables" below
+  hash-length: "8"     # defaults, overridable from config.yml
+
 columns:
   - id: mycolumn       # required, [a-z0-9_-]+, must not be a built-in column
     header: MYCOLUMN   # optional, defaults to the uppercased id
@@ -80,6 +83,43 @@ columns:
 to install — treat installing one exactly like copy-pasting a shell alias.
 Read the YAML before activating it.
 
+## Variables
+
+A plug-in can declare variables with defaults in a `variables:` map and use
+them as `{name}` placeholders in column headers, column commands, and hotkey
+commands. Variable names follow the column id rules (lowercase letters,
+digits, dashes, underscores) and must not be `path`, `name`, or `dir`, which
+stay reserved for the per-entry placeholders. Substitution happens when lx
+loads the configuration, before the per-entry placeholders expand; anything
+that is not a declared variable — including shell brace expressions such as
+`awk '{print $1}'` — is left untouched.
+
+Users tune a plug-in without editing its file, from `config.yml` under a
+`plugins:` key. Plain YAML scalars work as well as quoted strings:
+
+```yaml
+plugins:
+  my-plugin:
+    variables:
+      hash-length: 8
+```
+
+An override for an unknown plug-in or an unknown variable does not abort the
+start (a plug-in can be disabled while its config block stays behind); it is
+reported as a warning in the status line and ignored.
+
+```yaml
+name: zip
+version: v0.2
+variables:
+  compression: "9"
+hotkeys:
+  - key: z
+    description: zip selection
+    command: zip -{compression} -r "{name}.zip" "{name}"
+    reload: true
+```
+
 ## Semantics
 
 - Column values are computed per directory load, in the background. Hash
@@ -97,6 +137,11 @@ Read the YAML before activating it.
   `~/.config/lx/config.yml`, or toggle it in the columns dialog (`v`).
 - Hotkeys act on the currently selected entry and are ignored while loading,
   in search mode, or when no entry is selected.
+- Plug-in variables are resolved once when the configuration loads — defaults
+  from the plug-in's `variables:` map, overridden per plug-in by the
+  `plugins:` key in `config.yml` — and substituted into column headers,
+  column commands, and hotkey commands before the per-entry placeholders
+  expand.
 - In a hotkey command, `{path}` expands to the entry's full path, `{name}` to
   its file name, and `{dir}` to the browsed directory. The command runs in the
   browsed directory. Quote placeholders yourself, as in the example above.

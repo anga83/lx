@@ -66,6 +66,9 @@ type configFile struct {
 	IgnoredEntries []string `yaml:"ignored_entries"`
 	DateFormat     *string  `yaml:"date-format"`
 	RelativeFormat *bool    `yaml:"relative-format"`
+	PlugIns        map[string]struct {
+		Variables map[string]any `yaml:"variables"`
+	} `yaml:"plugins"`
 }
 
 func defaultConfig() appConfig {
@@ -101,8 +104,10 @@ func loadConfig() (appConfig, []string, error) {
 	if err != nil {
 		return appConfig{}, nil, err
 	}
-	config.pluginWarnings = warnings
-	return config, warnings, nil
+	// loadConfigFile reports plug-in variable override warnings on the config;
+	// they join the warnings from loading the plug-in files themselves.
+	config.pluginWarnings = append(warnings, config.pluginWarnings...)
+	return config, config.pluginWarnings, nil
 }
 
 // loadConfigFile parses the configuration file. Plug-in columns passed as
@@ -110,16 +115,19 @@ func loadConfig() (appConfig, []string, error) {
 func loadConfigFile(path string, plugins ...plugin) (appConfig, error) {
 	config := defaultConfig()
 	// Attach the plug-ins up front: the early returns below (missing or empty
-	// config file) must not discard them.
-	config.plugins = plugins
+	// config file) must not discard them. The slice is cloned so the variable
+	// substitution below cannot rewrite the caller's plug-in templates.
+	config.plugins = append([]plugin(nil), plugins...)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
+		applyPluginVariables(config.plugins, nil, path)
 		return config, nil
 	}
 	if err != nil {
 		return appConfig{}, fmt.Errorf("read config %s: %w", path, err)
 	}
 	if strings.TrimSpace(string(data)) == "" {
+		applyPluginVariables(config.plugins, nil, path)
 		return config, nil
 	}
 	var raw configFile
@@ -128,6 +136,10 @@ func loadConfigFile(path string, plugins ...plugin) (appConfig, error) {
 	if err := decoder.Decode(&raw); err != nil {
 		return appConfig{}, fmt.Errorf("parse config %s: %w", path, err)
 	}
+	// Resolve the plug-in variables (defaults from the plug-in YAML,
+	// overridden per plug-in by the plugins: key) before anything else uses
+	// the plug-ins. Unknown overrides come back as warnings, not errors.
+	config.pluginWarnings = applyPluginVariables(config.plugins, plugInOverrides(raw.PlugIns), path)
 
 	if raw.QuickLook != nil {
 		switch quickLookMode(*raw.QuickLook) {
@@ -206,6 +218,38 @@ func loadConfigFile(path string, plugins ...plugin) (appConfig, error) {
 		config.relativeFormat = *raw.RelativeFormat
 	}
 	return config, nil
+}
+
+// plugInOverrides flattens the config's plugins: key into per-plug-in
+// variable overrides. Values may be quoted strings or plain YAML scalars;
+// numbers and booleans are rendered with their literal text so both
+// `threshold: 20` and `threshold: "20"` work.
+func plugInOverrides(raw map[string]struct {
+	Variables map[string]any `yaml:"variables"`
+}) map[string]map[string]string {
+	if len(raw) == 0 {
+		return nil
+	}
+	overrides := make(map[string]map[string]string, len(raw))
+	for name, settings := range raw {
+		if len(settings.Variables) == 0 {
+			continue
+		}
+		variables := make(map[string]string, len(settings.Variables))
+		for key, value := range settings.Variables {
+			if text, ok := value.(string); ok {
+				variables[key] = text
+				continue
+			}
+			if value == nil {
+				variables[key] = ""
+				continue
+			}
+			variables[key] = fmt.Sprintf("%v", value)
+		}
+		overrides[name] = variables
+	}
+	return overrides
 }
 
 func isColumn(id columnID) bool {
