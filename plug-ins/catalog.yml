@@ -1,0 +1,10 @@
+# Catalog of the plug-ins that `lx --install-plug-ins` offers and
+# `lx --update-plug-ins` checks for newer versions. lx downloads this file and
+# every listed plug-in from the repository's main branch; name, version, and
+# description are read from the plug-in files themselves, so this list must
+# only name files that live in this directory.
+plug-ins:
+  - git.yml
+  - lines.yml
+  - md5.yml
+  - zip.yml

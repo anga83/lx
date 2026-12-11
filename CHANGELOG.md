@@ -1,9 +1,18 @@
 # Changelog
 
-## [Unreleased]
+## [1.5.4] - 2026-12-11
 
 ### Added
 
+- `--install-plug-ins` connects to the remote plug-in catalog (the same
+  repository the self-update uses) and opens a checkbox dialog like the
+  columns dialog: installed plug-ins start checked, unchecking one renames it
+  to `.yml.off`, checking one downloads it into `~/.config/lx/plug-ins/`.
+- `--update-plug-ins` offers downloads only for installed plug-ins whose
+  remote version is newer than the installed one; disabled plug-ins are
+  updated in place and stay disabled.
+- `plug-ins/catalog.yml` lists the plug-ins offered by the two commands; it
+  is skipped by the plug-in loader.
 - Command-based plug-in columns (plug-in roadmap Phase 1): `value: command`
   with a `command:` template (`{path}`, `{name}`, `{dir}`) runs once per
   entry during the directory load — parallelized, with a 5-second per-entry

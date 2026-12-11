@@ -13,6 +13,24 @@ the start with an error, while a hotkey that is already used by a built-in
 key or another plug-in is skipped and reported as a warning in the status
 line (until the first keypress); the rest of the plug-in still loads.
 
+## Installing plug-ins from the repository
+
+`lx --install-plug-ins` downloads `plug-ins/catalog.yml` from the
+repository's main branch (the same remote the self-update uses), fetches
+every listed plug-in to read its name, version, and description, and opens a
+checkbox dialog like the columns dialog (`v`): keys `1`–`9` and `a`–`z`
+toggle a plug-in, `Enter` applies, `Esc` cancels. Plug-ins already on disk
+start checked; unchecking one renames it to `.yml.off` (overwriting an
+existing `.yml.off`), checking a disabled one moves the `.yml.off` copy back,
+and checking a new one downloads it into `~/.config/lx/plug-ins/`.
+`lx --update-plug-ins` compares the installed plug-ins' `version:` tags with
+the catalog and offers a download only where the remote version number is
+newer; disabled (`.yml.off`) plug-ins are updated in place and stay disabled.
+
+To publish a plug-in in the catalog, add it to this directory and list its
+file name in `plug-ins/catalog.yml` — the catalog only names files, the
+metadata comes from the plug-in files themselves.
+
 ## Schema
 
 ```yaml

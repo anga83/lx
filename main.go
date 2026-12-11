@@ -11,7 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-var version = "1.5.3"
+var version = "1.5.4"
 
 const quickLookHelperFlag = "--internal-quicklook-helper"
 
@@ -33,6 +33,10 @@ func main() {
 	updateFlag := false
 	flag.BoolVar(&updateFlag, "u", false, "")
 	flag.BoolVar(&updateFlag, "update", false, "")
+	installPlugInsFlag := false
+	flag.BoolVar(&installPlugInsFlag, "install-plug-ins", false, "")
+	updatePlugInsFlag := false
+	flag.BoolVar(&updatePlugInsFlag, "update-plug-ins", false, "")
 	showVersion := false
 	flag.BoolVar(&showVersion, "v", false, "")
 	flag.BoolVar(&showVersion, "version", false, "")
@@ -42,6 +46,8 @@ func main() {
 		fmt.Fprintln(flag.CommandLine.Output(), "  -v, --version      Print version and exit")
 		fmt.Fprintln(flag.CommandLine.Output(), "  -p, --print        Print the directory listing non-interactively and exit")
 		fmt.Fprintln(flag.CommandLine.Output(), "  -u, --update       Run the install script to update lx to the latest release")
+		fmt.Fprintln(flag.CommandLine.Output(), "  --install-plug-ins  Download plug-ins from the remote catalog with a checkbox dialog")
+		fmt.Fprintln(flag.CommandLine.Output(), "  --update-plug-ins   Update installed plug-ins that have a newer remote version")
 		fmt.Fprintln(flag.CommandLine.Output(), "  --sort <mode>      Initial sort: name, modified, type, or size (overrides config)")
 		fmt.Fprintln(flag.CommandLine.Output(), "  --reverse          Reverse the selected sort's default direction (overrides config)")
 		fmt.Fprintln(flag.CommandLine.Output(), "  --columns <list>   Comma-separated columns: name, size, modified, creation, type, rights, or owner, plus plug-in columns (overrides config)")
@@ -56,6 +62,22 @@ func main() {
 
 	if updateFlag {
 		if err := runSelfUpdate(runtime.GOOS); err != nil {
+			fmt.Fprintf(os.Stderr, "lx: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	if installPlugInsFlag {
+		if err := runInstallPlugIns(); err != nil {
+			fmt.Fprintf(os.Stderr, "lx: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	if updatePlugInsFlag {
+		if err := runUpdatePlugIns(); err != nil {
 			fmt.Fprintf(os.Stderr, "lx: %v\n", err)
 			os.Exit(1)
 		}

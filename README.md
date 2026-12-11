@@ -83,6 +83,8 @@ Windows, run the downloaded or built `lx.exe` the same way.
 | --- | --- |
 | `-p`, `--print` | Print the directory listing non-interactively and exit |
 | `-u`, `--update` | Run the install script to update lx to the latest release |
+| `--install-plug-ins` | Connect to the remote plug-in catalog and install or disable plug-ins in a checkbox dialog |
+| `--update-plug-ins` | Offer updates for installed plug-ins whose remote version is newer |
 | `--sort <mode>` | Initial sort: `name`, `modified`, `type`, or `size` (overrides `sort.by`) |
 | `--reverse` | Reverse the selected sort's default direction (overrides `sort.reverse`) |
 | `--columns <list>` | Comma-separated columns to show: `name`, `size`, `modified`, `creation`, `type`, `rights`, or `owner` (overrides `columns`; must include `name`) |
@@ -232,6 +234,14 @@ optional MD5 column, `git.yml` adds an optional column with each entry's
 git status, and `lines.yml` demonstrates a command-based column that counts
 lines. The format is documented in
 [`plug-ins/Plug-ins.md`](plug-ins/Plug-ins.md).
+
+Instead of copying files by hand, `lx --install-plug-ins` connects to the
+plug-in catalog in the repository (like `--update` does for lx itself),
+lists every catalog plug-in with a checkbox, and pre-checks the ones already
+installed. Unchecking an installed plug-in renames it to `.yml.off`, checking
+a new one downloads it into `~/.config/lx/plug-ins/`. `lx --update-plug-ins`
+compares the installed plug-ins' versions with the catalog and offers an
+update only where the remote version is newer.
 
 The `date-format` setting customizes how the `modified` and `creation` columns
 render dates. Supported pattern fields are `yyyy`/`yy` (year), `MMMM`/`MMM`/

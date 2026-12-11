@@ -18,8 +18,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"gopkg.in/yaml.v3"
 )
 
 // Supported built-in computations for plug-in columns. The hash types hash
@@ -126,6 +124,11 @@ func loadPlugins() ([]plugin, []string, error) {
 		if item.IsDir() {
 			continue
 		}
+		// catalog.yml is the remote plug-in catalog for --install-plug-ins,
+		// not a plug-in itself.
+		if strings.EqualFold(item.Name(), "catalog.yml") {
+			continue
+		}
 		extension := filepath.Ext(item.Name())
 		if strings.EqualFold(extension, ".yml") || strings.EqualFold(extension, ".yaml") {
 			names = append(names, item.Name())
@@ -170,10 +173,8 @@ func loadPluginFile(path string) (plugin, []string, error) {
 	if err != nil {
 		return plugin{}, nil, fmt.Errorf("read plug-in %s: %w", path, err)
 	}
-	var raw pluginFile
-	decoder := yaml.NewDecoder(strings.NewReader(string(data)))
-	decoder.KnownFields(true)
-	if err := decoder.Decode(&raw); err != nil {
+	raw, err := parsePlugInMeta(data)
+	if err != nil {
 		return plugin{}, nil, fmt.Errorf("parse plug-in %s: %w", path, err)
 	}
 	name := raw.Name
