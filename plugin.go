@@ -484,6 +484,10 @@ func applyPluginVariables(plugins []plugin, overrides map[string]map[string]stri
 		hotkeys := make([]pluginHotkey, len(p.hotkeys))
 		copy(hotkeys, p.hotkeys)
 		for j := range hotkeys {
+			// Commands are substituted in place below, so copy the backing
+			// array too. A shallow copy here makes one config resolution mutate
+			// the raw plug-in and leak its overrides into later resolutions.
+			hotkeys[j].commands = append([]string(nil), p.hotkeys[j].commands...)
 			hotkeys[j].variables = variables
 			hotkeys[j].platformCommands = substitutePlatformCommands(hotkeys[j].platformCommands, variables)
 			hotkeys[j].command = substitutePlugInVariables(hotkeys[j].command, variables)

@@ -834,6 +834,33 @@ hotkeys:
 	}
 }
 
+func TestPlugInVariableResolutionDoesNotMutateRawCommands(t *testing.T) {
+	raw := []plugin{{
+		name:      "demo",
+		variables: map[string]string{"label": "default"},
+		hotkeys: []pluginHotkey{{
+			key:      "z",
+			commands: []string{"echo {label}", "echo {name}"},
+		}},
+	}}
+
+	first := append([]plugin(nil), raw...)
+	applyPluginVariables(first, map[string]map[string]string{
+		"demo": {"label": "first"},
+	}, "test")
+	if got := strings.Join(raw[0].hotkeys[0].commands, " | "); got != "echo {label} | echo {name}" {
+		t.Fatalf("raw commands were mutated: %q", got)
+	}
+
+	resolved := append([]plugin(nil), raw...)
+	applyPluginVariables(resolved, map[string]map[string]string{
+		"demo": {"label": "second"},
+	}, "test")
+	if got := strings.Join(resolved[0].hotkeys[0].commands, " | "); got != "echo second | echo {name}" {
+		t.Errorf("resolved commands = %q, want current override and entry placeholder", got)
+	}
+}
+
 // Overrides for unknown plug-ins or unknown variables must not abort the
 // start: a plug-in can be disabled (renamed to .yml.off) while its config
 // block stays behind. They are reported as warnings instead.

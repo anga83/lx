@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.6.0] - 2026-12-13
+
+### Changed
+
+- Fixed plug-in variable resolution for hotkeys with `commands:` so resolving
+  config overrides does not mutate the source plug-in commands.
+
+### Fixed
+
+- Updated the copy shortcut help test to match the displayed “copy absolute
+  path” label.
+
 ## [1.5.7] - 2026-12-13
 
 ### Changed

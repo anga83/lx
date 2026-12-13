@@ -218,7 +218,7 @@ func TestFlashHiddenDuringSearch(t *testing.T) {
 
 func TestHelpListsCopyKeys(t *testing.T) {
 	joined := strings.Join(newHelpModel().helpLines(80), "\n")
-	for _, want := range []string{"copy path", "copy name"} {
+	for _, want := range []string{"copy absolute path", "copy name"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("help block missing %q", want)
 		}
