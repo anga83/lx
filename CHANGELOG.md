@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.6] - 2026-12-13
+
+### Changed
+
+- Swapped the copy shortcuts: `y` copies the selected entry's name, while `Y`
+  copies its absolute path.
+
 ## [1.5.5] - 2026-12-11
 
 ### Added
