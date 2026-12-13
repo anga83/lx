@@ -31,6 +31,8 @@ type entry struct {
 	isParent        bool
 	isReturn        bool
 	isSymlink       bool
+	isSearchHeader  bool
+	searchDepth     int
 	rights          string
 	owner           string
 	pluginValues    map[columnID]string
@@ -64,6 +66,49 @@ func filterEntries(entries []entry, query string) []entry {
 		filtered = append(filtered, item)
 	}
 	return filtered
+}
+
+// scanSearchDirectory loads one directory for a recursive search. It returns
+// matching entries and child directories separately so the UI can show each
+// directory's results as soon as that directory has been scanned.
+func scanSearchDirectory(dir, query string, computeDirectorySizes bool, pluginColumns []pluginColumn, ignored map[string]bool) ([]entry, []string, error) {
+	// Avoid recursively measuring every subdirectory at every search depth.
+	// Only matching directory rows need a displayed size.
+	entries, err := loadEntries(dir, false, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	var matches []entry
+	var children []string
+	for _, item := range entries {
+		if item.isParent || item.isReturn || item.err != "" {
+			continue
+		}
+		if item.isDir && !item.isSymlink && !ignored[item.name] {
+			children = append(children, item.path)
+		}
+		if ignored[item.name] {
+			continue
+		}
+		if len(filterEntries([]entry{item}, query)) > 0 {
+			if item.isDir && computeDirectorySizes {
+				var sizeErr error
+				item.size, sizeErr = directorySize(item.path)
+				if sizeErr != nil {
+					item.err = sizeErr.Error()
+				}
+			}
+			matches = append(matches, item)
+		}
+	}
+	if len(matches) > 0 && len(pluginColumns) > 0 {
+		var git *gitInfo
+		if pluginNeedsGitStatus(pluginColumns) {
+			git = newGitInfo(dir)
+		}
+		applyPluginValues(matches, pluginColumns, git, dir)
+	}
+	return matches, children, nil
 }
 
 func loadEntries(dir string, computeDirectorySizes bool, pluginColumns []pluginColumn) ([]entry, error) {

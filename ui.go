@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -21,6 +22,12 @@ type model struct {
 	filteredEntries       []entry
 	searchQuery           string
 	searchActive          bool
+	searching             bool
+	searchGeneration      uint64
+	searchErrors          int
+	searchQueue           []string
+	searchQueued          map[string]bool
+	searchGroups          map[string][]entry
 	cursor                int
 	offset                int
 	width                 int
@@ -67,6 +74,14 @@ type loadedMsg struct {
 	returnFromDir     string
 	returnSymlinkPath string
 	err               error
+}
+
+type recursiveSearchMsg struct {
+	generation uint64
+	dir        string
+	entries    []entry
+	children   []string
+	err        error
 }
 
 type openResultMsg struct {
@@ -276,7 +291,41 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.selectAfterLoad = ""
 			m.keepCursorVisible()
 		}
+		if m.searchActive && m.searchQuery != "" {
+			return m, m.beginRecursiveSearch()
+		}
 		return m, nil
+	case recursiveSearchMsg:
+		if msg.generation != m.searchGeneration || !m.searching {
+			return m, nil
+		}
+		selectedPath := ""
+		if m.cursor >= 0 && m.cursor < len(m.filteredEntries) {
+			selectedPath = m.filteredEntries[m.cursor].path
+		}
+		if msg.err == nil {
+			m.searchGroups[filepath.Clean(msg.dir)] = msg.entries
+			for _, child := range msg.children {
+				child = filepath.Clean(child)
+				if !m.searchQueued[child] {
+					m.searchQueued[child] = true
+					m.searchQueue = append(m.searchQueue, child)
+				}
+			}
+		} else {
+			m.searchErrors++
+		}
+		m.filteredEntries = m.flattenSearchRows()
+		if selectedPath != "" {
+			for i := range m.filteredEntries {
+				if m.filteredEntries[i].path == selectedPath {
+					m.cursor = i
+					break
+				}
+			}
+		}
+		m.keepCursorVisible()
+		return m, m.nextRecursiveSearch()
 	case openResultMsg:
 		if msg.err != nil {
 			m.err = "Could not open file: " + msg.err.Error()
@@ -411,6 +460,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.searchActive {
 			switch msg.String() {
 			case "esc", "escape":
+				m.searchGeneration++
+				m.searching = false
+				m.searchQueue = nil
+				m.searchGroups = nil
+				m.searchQueued = nil
 				m.searchActive = false
 				m.searchQuery = ""
 				m.filteredEntries = nil
@@ -423,22 +477,27 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.searchQuery = string(query)
 				if m.searchQuery == "" {
+					m.searchGeneration++
+					m.searching = false
+					m.searchQueue = nil
+					m.searchGroups = nil
+					m.searchQueued = nil
 					m.searchActive = false
 					m.filteredEntries = nil
 				} else {
 					m.setSearchQuery(m.searchQuery)
-					return m, nil
+					return m, m.beginRecursiveSearch()
 				}
 				m.cursor, m.offset = 0, 0
 				return m, nil
 			}
 			if msg.Type == tea.KeyRunes && len(msg.Runes) > 0 {
 				m.setSearchQuery(m.searchQuery + string(msg.Runes))
-				return m, nil
+				return m, m.beginRecursiveSearch()
 			}
 			if msg.String() == " " {
 				m.setSearchQuery(m.searchQuery + " ")
-				return m, nil
+				return m, m.beginRecursiveSearch()
 			}
 		}
 		if hotkey := m.pluginHotkeyByKey(msg.String()); hotkey != nil {
@@ -486,6 +545,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			entries := m.visibleEntries()
 			if m.cursor < len(entries) && (entries[m.cursor].isDir || entries[m.cursor].isReturn) {
 				selected := entries[m.cursor]
+				m.searchGeneration++
+				m.searching = false
+				m.searchQueue = nil
+				m.searchGroups = nil
+				m.searchQueued = nil
 				if selected.isReturn {
 					m.selectAfterLoad = m.returnSymlinkPath
 				} else {
@@ -543,6 +607,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, quickLookCmd(entries[m.cursor].path, m.quickLook)
 			}
 		case "/":
+			m.searchGeneration++
+			m.searching = false
+			m.searchQueue = nil
+			m.searchGroups = nil
+			m.searchQueued = nil
 			m.searchActive = true
 			m.searchQuery = ""
 			m.filteredEntries = nil
@@ -599,6 +668,114 @@ func (m *model) setSearchQuery(query string) {
 	m.searchQuery = query
 	m.filteredEntries = m.applyIgnoreFilter(filterEntries(m.entries, query))
 	m.cursor, m.offset = 0, 0
+}
+
+func (m *model) beginRecursiveSearch() tea.Cmd {
+	m.searchGeneration++
+	m.searching = false
+	m.searchErrors = 0
+	m.searchQueue = nil
+	m.searchQueued = make(map[string]bool)
+	m.searchGroups = make(map[string][]entry)
+	root := filepath.Clean(m.dir)
+	rootMatches := make([]entry, 0)
+	for _, item := range m.entries {
+		if item.isParent || item.isReturn || m.ignoredEntries[item.name] {
+			continue
+		}
+		if len(filterEntries([]entry{item}, m.searchQuery)) > 0 {
+			item.searchDepth = 0
+			rootMatches = append(rootMatches, item)
+		}
+		if item.isDir && !item.isSymlink && !m.ignoredEntries[item.name] {
+			path := filepath.Clean(item.path)
+			m.searchQueue = append(m.searchQueue, path)
+			m.searchQueued[path] = true
+		}
+	}
+	m.searchGroups[root] = rootMatches
+	m.filteredEntries = m.flattenSearchRows()
+	m.cursor, m.offset = 0, 0
+	m.searching = len(m.searchQueue) > 0
+	return m.nextRecursiveSearch()
+}
+
+func (m *model) nextRecursiveSearch() tea.Cmd {
+	if len(m.searchQueue) == 0 {
+		m.searching = false
+		return nil
+	}
+	dir := m.searchQueue[0]
+	m.searchQueue = m.searchQueue[1:]
+	generation := m.searchGeneration
+	query := m.searchQuery
+	computeDirectorySizes := !m.disableDirectorySizes && containsColumn(m.columns, columnSize)
+	mode, reverse, useCreationTime := m.mode, m.reverse, m.useCreationTime
+	columns := append([]pluginColumn(nil), m.pluginColumns...)
+	ignored := make(map[string]bool, len(m.ignoredEntries))
+	for name, value := range m.ignoredEntries {
+		ignored[name] = value
+	}
+	return func() tea.Msg {
+		entries, children, err := scanSearchDirectory(dir, query, computeDirectorySizes, columns, ignored)
+		sortEntriesWithDateSource(entries, mode, reverse, useCreationTime)
+		return recursiveSearchMsg{generation: generation, dir: dir, entries: entries, children: children, err: err}
+	}
+}
+
+// flattenSearchRows presents root matches first, then matching folders in a
+// directory tree. Ancestors are included as headings so deeply nested results
+// retain their hierarchy even when an intermediate folder has no direct hit.
+func (m model) flattenSearchRows() []entry {
+	root := filepath.Clean(m.dir)
+	nodes := make(map[string]bool)
+	for dir, entries := range m.searchGroups {
+		if dir == root || len(entries) == 0 {
+			continue
+		}
+		for current := dir; current != root && current != filepath.Dir(current); current = filepath.Dir(current) {
+			relative, err := filepath.Rel(root, current)
+			if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) || filepath.IsAbs(relative) {
+				break
+			}
+			nodes[current] = true
+		}
+	}
+	children := make(map[string][]string)
+	for node := range nodes {
+		parent := filepath.Dir(node)
+		children[parent] = append(children[parent], node)
+	}
+	rows := make([]entry, 0)
+	for _, match := range m.searchGroups[root] {
+		// A matching directory that also contains recursive hits is shown once
+		// as the group heading below, rather than duplicated at level zero.
+		if match.isDir && nodes[filepath.Clean(match.path)] {
+			continue
+		}
+		rows = append(rows, match)
+	}
+	var appendDirectory func(string, int)
+	appendDirectory = func(parent string, depth int) {
+		dirs := children[parent]
+		sort.Strings(dirs)
+		for _, dir := range dirs {
+			name := filepath.Base(dir)
+			rows = append(rows, entry{name: name, path: dir, isDir: true, isSearchHeader: true, searchDepth: depth})
+			for _, match := range m.searchGroups[dir] {
+				// The heading doubles as the result when the directory itself
+				// matches and it also contains deeper search results.
+				if match.isDir && nodes[filepath.Clean(match.path)] {
+					continue
+				}
+				match.searchDepth = depth + 1
+				rows = append(rows, match)
+			}
+			appendDirectory(dir, depth+1)
+		}
+	}
+	appendDirectory(root, 0)
+	return rows
 }
 
 func (m model) visibleEntries() []entry {
@@ -748,7 +925,11 @@ func (m model) View() string {
 		lines = append(lines, "Error: "+fit(m.err, max(1, width-7)))
 	} else {
 		if m.searchQuery != "" && len(entries) == 0 {
-			lines = append(lines, "No matches")
+			if m.searching {
+				lines = append(lines, "Searching…")
+			} else {
+				lines = append(lines, "No matches")
+			}
 		} else {
 			start := min(m.offset, len(entries))
 			end := min(len(entries), start+m.listHeight())
@@ -771,8 +952,12 @@ func (m model) View() string {
 	if m.searchActive {
 		if m.searchQuery == "" {
 			status = "Search: type to filter · Backspace or Esc to cancel"
+		} else if m.searching {
+			status = "Search: " + m.searchQuery + " · scanning… · ↑/↓ navigate · Esc cancel"
+		} else if m.searchErrors > 0 {
+			status = fmt.Sprintf("Search: %s · complete, %d folders skipped · ↑/↓ navigate · Backspace edit · Esc clear", m.searchQuery, m.searchErrors)
 		} else {
-			status = "Search: " + m.searchQuery + " · ↑/↓ navigate · Backspace edit · Esc clear"
+			status = "Search: " + m.searchQuery + " · complete · ↑/↓ navigate · Backspace edit · Esc clear"
 		}
 	}
 	if entries := m.visibleEntries(); m.cursor < len(entries) && entries[m.cursor].err != "" {
@@ -1119,21 +1304,27 @@ func columnGap(layout []columnLayout) string {
 func (m model) renderEntry(item entry, layout []columnLayout, selected bool) string {
 	cells := make([]string, len(layout))
 	for i, column := range layout {
-		if column.id != columnName && (item.isParent || item.isReturn) {
+		if column.id != columnName && (item.isParent || item.isReturn || item.isSearchHeader) {
 			cells[i] = strings.Repeat(" ", column.width)
 			continue
 		}
 		if column.id == columnName {
-			if item.isReturn {
-				cells[i] = fit(item.name, column.width)
+			indent := strings.Repeat("  ", item.searchDepth)
+			nameWidth := max(0, column.width-runewidth.StringWidth(indent))
+			var name string
+			if item.isSearchHeader {
+				name = directoryStyle.Bold(true).Render(fit(item.name+string(filepath.Separator), nameWidth))
+			} else if item.isReturn {
+				name = fit(item.name, nameWidth)
 			} else if selected {
-				cells[i] = renderFilenameWithMarkerStyle(item.name, item.isDir, column.width, false)
+				name = renderFilenameWithMarkerStyle(item.name, item.isDir, nameWidth, false)
 			} else {
-				cells[i] = renderFilename(item.name, item.isDir, column.width)
+				name = renderFilename(item.name, item.isDir, nameWidth)
 				if item.isSymlink {
-					cells[i] = symlinkStyle.Render(cells[i])
+					name = symlinkStyle.Render(name)
 				}
 			}
+			cells[i] = fit(indent+name, column.width)
 			continue
 		}
 		value := fit(m.columnValue(item, column.id, column.width), column.width)
@@ -1412,7 +1603,7 @@ func (m model) summary(entries []entry) string {
 	directories, files := 0, 0
 	var total int64
 	for _, item := range entries {
-		if item.isParent || item.isReturn {
+		if item.isParent || item.isReturn || item.isSearchHeader {
 			continue
 		}
 		if item.isDir {

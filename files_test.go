@@ -575,6 +575,82 @@ func TestSearchBackspaceAndEscapeEndSearch(t *testing.T) {
 	}
 }
 
+func TestRecursiveSearchStreamsHierarchicalResultsAndOpensDirectory(t *testing.T) {
+	root := t.TempDir()
+	write := func(path, contents string) {
+		t.Helper()
+		full := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("root-target.txt", "root")
+	write("Alpha/ordinary.txt", "no match")
+	write("Alpha/Nested/deep-target.txt", "deep")
+	write("Beta/target.txt", "beta")
+
+	entries, err := loadEntries(root, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := model{dir: root, entries: entries, searchQuery: "target", searchActive: true, mode: sortByName}
+	cmd := m.beginRecursiveSearch()
+	if len(m.filteredEntries) != 1 || m.filteredEntries[0].name != "root-target.txt" {
+		t.Fatalf("initial results = %#v, want the level-0 result before scanning subdirectories", m.filteredEntries)
+	}
+	if !m.searching || cmd == nil {
+		t.Fatal("search should report that recursive scanning is still running")
+	}
+
+	for cmd != nil {
+		message, ok := cmd().(recursiveSearchMsg)
+		if !ok {
+			t.Fatalf("search command returned %T, want recursiveSearchMsg", cmd())
+		}
+		updated, next := m.Update(message)
+		m, cmd = updated.(model), next
+	}
+	if m.searching {
+		t.Fatal("search should report completion after all directories were scanned")
+	}
+
+	var got []string
+	for _, item := range m.filteredEntries {
+		prefix := strings.Repeat(" ", item.searchDepth*2)
+		kind := "match"
+		if item.isSearchHeader {
+			kind = "dir"
+		}
+		got = append(got, kind+":"+prefix+item.name)
+	}
+	want := []string{
+		"match:root-target.txt",
+		"dir:Alpha",
+		"dir:  Nested",
+		"match:    deep-target.txt",
+		"dir:Beta",
+		"match:  target.txt",
+	}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("recursive rows = %v, want %v", got, want)
+	}
+
+	for i, item := range m.filteredEntries {
+		if item.isSearchHeader && item.name == "Alpha" {
+			m.cursor = i
+			break
+		}
+	}
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	opened := updated.(model)
+	if cmd == nil || opened.dir != filepath.Join(root, "Alpha") || opened.searchActive || opened.searchQuery != "" {
+		t.Fatalf("Enter on directory heading: dir=%q active=%t query=%q cmd=%v", opened.dir, opened.searchActive, opened.searchQuery, cmd != nil)
+	}
+}
+
 func TestOpeningFilteredDirectoryEndsSearch(t *testing.T) {
 	m := model{
 		dir:     "/tmp",
