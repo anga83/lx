@@ -45,7 +45,15 @@ columns:
   - id: mycolumn       # required, [a-z0-9_-]+, must not be a built-in column
     header: MYCOLUMN   # optional, defaults to the uppercased id
     value: md5         # required, one of: md5, sha1, sha256, git, command
-    command: wc -l < "{path}"  # required for value: command (see below)
+    command: wc -l < "$LX_PATH"  # command fallback for value: command
+    command_by_os:             # optional platform-specific override
+      windows: echo example
+    format: "Commit: {value}" # optional output template
+    replace:                   # optional Go regular expression substitution
+      pattern: "^old"
+      with: "new"
+    prefix: "["                # optional
+    suffix: "]"                # optional
     truncate: 7        # optional int: show only the first N hash characters
     width: 32          # optional int: fixed column width, auto-sized if omitted
 
@@ -55,6 +63,8 @@ hotkeys:
     description: zip selection  # optional, shown in the help and status line
     command: zip -r "{name}.zip" "{name}"  # required (or commands: below),
                        # run through sh -c (cmd /c on Windows)
+    command_by_os:     # optional override for the selected OS
+      windows: echo example
     commands:          # optional alternative to command: steps run
       - mkdir -p out   # sequentially in the browsed directory and the first
       - cp "{name}" out/  # failing step aborts the list
@@ -71,7 +81,7 @@ hotkeys:
 
 `value: command` turns any shell command into a column — the same mechanism as
 hotkeys, but for values. lx runs the command once per entry during the
-directory load (parallelized, with a 5-second per-entry timeout), trims the
+directory load (at most eight commands at once across directory loads, with a 5-second per-command timeout), trims the
 output, and shows it in the column. The `{path}`, `{name}`, and `{dir}`
 placeholders expand like in hotkey commands; the command runs in the browsed
 directory. Empty output renders as `—`; a failed or killed command renders as
@@ -85,7 +95,7 @@ columns:
   - id: lines
     header: LINES
     value: command
-    command: wc -l < "{path}"
+    command: wc -l < "$LX_PATH"
     width: 7
 ```
 
@@ -177,7 +187,7 @@ interpreter:
   expand.
 - In a hotkey command, `{path}` expands to the entry's full path, `{name}` to
   its file name, and `{dir}` to the browsed directory. The command runs in the
-  browsed directory. Quote placeholders yourself, as in the example above.
+  browsed directory. Legacy placeholders are substituted into shell code; use the environment variables below for untrusted names and input.
 - `reload: true` refreshes the listing after the command succeeds, for
   commands that create, change, or delete files.
 - Hotkey commands run with the user's shell or the hotkey's `shell:` override.
@@ -208,3 +218,31 @@ columns:
     value: sha256
     truncate: 8
 ```
+
+## Command environment and output formatting
+
+Every command receives `LX_PATH` (absolute entry path), `LX_NAME` (entry name),
+`LX_DIR` (absolute directory) and `LX_INPUT` (hotkey input, otherwise empty).
+Each declared variable is also exposed as `LX_VAR_` followed by the uppercase
+hexadecimal UTF-8 bytes of its name: `greeting` is
+`LX_VAR_6772656574696E67`. The resolved configuration override is used. Refer
+to these values through the shell's environment syntax, such as `"$LX_PATH"`
+in POSIX shells or `$env:LX_PATH` in PowerShell. Use an appropriate shell;
+Windows cmd expansion can interpret special characters even inside quotes.
+Legacy `{path}`, `{name}`, `{dir}`, `{input}` and variable substitutions insert
+text into shell code and should only be used with trusted values.
+
+`command_by_os` maps `darwin`, `linux`, and `windows` to command strings. The
+matching command overrides `command`; the latter is the fallback on other
+platforms. With no matching command or fallback, the action reports an error.
+For hotkeys, `command_by_os` cannot be combined with `commands`.
+
+Command column output is trimmed; nonempty output is transformed by `replace`
+(Go regular expression `pattern` and replacement `with`), then `format`
+(replacing `{value}`), then `prefix` and `suffix`, then `truncate` Unicode
+characters. Empty output and command errors retain their usual placeholders.
+
+The Git example requires Git and Python 3; MD5 requires Python 3.11 or newer.
+On Windows both use the Python launcher (`py -3`). Each cell starts a process,
+so enabling these columns can slow down large directories. Older built-in value
+types remain supported for existing plug-ins.

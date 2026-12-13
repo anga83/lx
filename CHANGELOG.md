@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Extended generic YAML plug-ins with platform-specific commands, command environment variables, output formatting and bounded command concurrency. The Git and MD5 examples now use generic commands.
+
 ## [1.5.6] - 2026-12-13
 
 ### Changed

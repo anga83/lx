@@ -1,11 +1,14 @@
 # Zip the selected file or directory into "<name>.zip" next to it.
 # Copy this file to ~/.config/lx/plug-ins/ to activate it.
 name: zip
-version: v0.2
+version: v0.3
 description: zip the selected entry
 hotkeys:
   - key: z
     description: zip selection
-    # Runs in the browsed directory; {name} is the entry's file name.
-    command: zip -r "{name}.zip" "{name}"
+    # Runs in the browsed directory; LX_NAME contains the entry's file name.
+    command: zip -r "$LX_NAME.zip" "$LX_NAME"
+    command_by_os:
+      windows: >-
+        powershell -NoProfile -Command "Compress-Archive -LiteralPath $env:LX_PATH -DestinationPath ($env:LX_PATH + '.zip')"
     reload: true

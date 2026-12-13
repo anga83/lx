@@ -2,18 +2,21 @@
 # a shell command (Phase 1 command-based column values). Directories and
 # unreadable entries show "ERR" because wc cannot read them; use it on text
 # directories. Requires wc on PATH (macOS, Linux, and other POSIX systems;
-# inside WSL or Git Bash on Windows). Empty output would render as "—".
+# Python 3 on Windows). Empty output would render as "—".
 # Copy this file to ~/.config/lx/plug-ins/ to activate it, then add the
 # column id "lines" to the columns list in ~/.config/lx/config.yml or toggle
 # it in the columns dialog (v).
 name: lines
-version: v0.1
+version: v0.2
 description: line count column
 columns:
   - id: lines
     header: LINES
     value: command
     # Runs once per entry during the directory load; {path} is the entry's
-    # full path. The trimmed stdout becomes the cell value.
-    command: wc -l < "{path}"
+    # full path, supplied in LX_PATH. The trimmed stdout becomes the cell value.
+    command: wc -l < "$LX_PATH"
+    command_by_os:
+      windows: >-
+        py -3 -c "import os; print(open(os.environ['LX_PATH'],'rb').read().count(bytes([10])))"
     width: 7

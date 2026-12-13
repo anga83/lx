@@ -1129,3 +1129,106 @@ func TestPluginHotkeyIfGuard(t *testing.T) {
 		t.Errorf("flash = %q, want the if: hint", m2.flash)
 	}
 }
+
+func TestGenericPluginEnvironmentAndFormatting(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell fixture")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "x\"; touch injected; ä")
+	content := `variables:
+  greeting: hello
+columns:
+  - id: custom
+    value: command
+    command: 'printf "%s" "$LX_NAME"'
+    replace:
+      pattern: '^x'
+      with: 'ö'
+    format: '<{value}>'
+    prefix: '['
+    suffix: ']'
+    truncate: 4
+hotkeys:
+  - key: z
+    command: 'printf "%s" "$LX_INPUT" > "$LX_DIR/result"'
+    input: Value
+`
+	manifest := filepath.Join(dir, "test.yml")
+	if err := os.WriteFile(manifest, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p, _, err := loadPluginFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugins := []plugin{p}
+	applyPluginVariables(plugins, nil, "test")
+	item := entry{name: filepath.Base(path), path: path}
+	if got := computePluginColumnValue(item, plugins[0].columns[0], nil, dir); got != "[<ö\"" {
+		t.Fatalf("formatted value %q", got)
+	}
+	input := `"; touch injected; echo "`
+	if err := runPluginCommand(plugins[0].hotkeys[0], item, dir, input); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "result"))
+	if err != nil || string(data) != input {
+		t.Fatalf("input = %q, err = %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "injected")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected injected file: %v", err)
+	}
+}
+
+func TestGenericPluginPlatformValidation(t *testing.T) {
+	if err := validatePlatformCommands(map[string]string{"bad": "echo"}); err == nil {
+		t.Fatal("unknown platform accepted")
+	}
+	if err := validatePlatformCommands(map[string]string{"linux": " "}); err == nil {
+		t.Fatal("empty command accepted")
+	}
+	if got := selectPlatformCommand("fallback", map[string]string{runtime.GOOS: "selected"}); got != "selected" {
+		t.Fatal(got)
+	}
+	if got := selectPlatformCommand("fallback", nil); got != "fallback" {
+		t.Fatal(got)
+	}
+}
+
+func TestShippedCommandColumns(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Python launcher availability varies")
+	}
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 unavailable")
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git unavailable")
+	}
+	dir := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git: %v: %s", err, out)
+		}
+	}
+	run("init", "-q")
+	name := "special ' file.txt"
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte("hello"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	item := entry{name: name, path: path}
+	for _, test := range []struct{ name, want string }{{"md5", "5d41402abc4b2a76b9719d911017c592"}, {"git", "new"}} {
+		p, _, err := loadPluginFile(filepath.Join("plug-ins", test.name+".yml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := computePluginColumnValue(item, p.columns[0], nil, dir); got != test.want {
+			t.Errorf("%s got %q want %q", test.name, got, test.want)
+		}
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -42,24 +43,31 @@ const pluginCommandTimeout = 5 * time.Second
 var pluginColumnIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
 type pluginColumn struct {
-	id       columnID
-	header   string
-	value    string
-	command  string
-	truncate int
-	width    int
+	id                     columnID
+	header                 string
+	value                  string
+	command                string
+	truncate               int
+	width                  int
+	platformCommands       map[string]string
+	variables              map[string]string
+	format, prefix, suffix string
+	replacePattern         *regexp.Regexp
+	replacement            string
 }
 
 type pluginHotkey struct {
-	key         string
-	description string
-	command     string
-	commands    []string
-	input       string
-	confirm     bool
-	shell       string
-	runOn       string
-	reload      bool
+	key              string
+	description      string
+	command          string
+	commands         []string
+	input            string
+	confirm          bool
+	shell            string
+	runOn            string
+	reload           bool
+	platformCommands map[string]string
+	variables        map[string]string
 }
 
 type plugin struct {
@@ -77,23 +85,32 @@ type pluginFile struct {
 	Description string         `yaml:"description"`
 	Variables   map[string]any `yaml:"variables"`
 	Columns     []struct {
-		ID       string `yaml:"id"`
-		Header   string `yaml:"header"`
-		Value    string `yaml:"value"`
-		Command  string `yaml:"command"`
-		Truncate *int   `yaml:"truncate"`
-		Width    *int   `yaml:"width"`
+		ID               string            `yaml:"id"`
+		Header           string            `yaml:"header"`
+		Value            string            `yaml:"value"`
+		Command          string            `yaml:"command"`
+		Truncate         *int              `yaml:"truncate"`
+		Width            *int              `yaml:"width"`
+		PlatformCommands map[string]string `yaml:"command_by_os"`
+		Format           string            `yaml:"format"`
+		Prefix           string            `yaml:"prefix"`
+		Suffix           string            `yaml:"suffix"`
+		Replace          *struct {
+			Pattern string `yaml:"pattern"`
+			With    string `yaml:"with"`
+		} `yaml:"replace"`
 	} `yaml:"columns"`
 	Hotkeys []struct {
-		Key         string   `yaml:"key"`
-		Description string   `yaml:"description"`
-		Command     string   `yaml:"command"`
-		Commands    []string `yaml:"commands"`
-		Input       string   `yaml:"input"`
-		Confirm     bool     `yaml:"confirm"`
-		Shell       string   `yaml:"shell"`
-		If          string   `yaml:"if"`
-		Reload      bool     `yaml:"reload"`
+		Key              string            `yaml:"key"`
+		Description      string            `yaml:"description"`
+		Command          string            `yaml:"command"`
+		Commands         []string          `yaml:"commands"`
+		Input            string            `yaml:"input"`
+		Confirm          bool              `yaml:"confirm"`
+		Shell            string            `yaml:"shell"`
+		If               string            `yaml:"if"`
+		Reload           bool              `yaml:"reload"`
+		PlatformCommands map[string]string `yaml:"command_by_os"`
 	} `yaml:"hotkeys"`
 }
 
@@ -205,9 +222,29 @@ func loadPluginFile(path string) (plugin, []string, error) {
 
 	seenColumns := make(map[columnID]bool)
 	for _, rawColumn := range raw.Columns {
-		column, err := buildPluginColumn(rawColumn.ID, rawColumn.Header, rawColumn.Value, rawColumn.Command, rawColumn.Truncate, rawColumn.Width)
+		command := rawColumn.Command
+		if command == "" && len(rawColumn.PlatformCommands) > 0 {
+			command = "platform command"
+		}
+		column, err := buildPluginColumn(rawColumn.ID, rawColumn.Header, rawColumn.Value, command, rawColumn.Truncate, rawColumn.Width)
 		if err != nil {
 			return plugin{}, nil, fmt.Errorf("plug-in %s: %w", pluginLabel(result, path), err)
+		}
+		if err := validatePlatformCommands(rawColumn.PlatformCommands); err != nil {
+			return plugin{}, nil, fmt.Errorf("plug-in %s: %w", path, err)
+		}
+		if len(rawColumn.PlatformCommands) > 0 && rawColumn.Value != pluginValueCommand {
+			return plugin{}, nil, fmt.Errorf("column %s: command_by_os requires value: command", rawColumn.ID)
+		}
+		column.command = rawColumn.Command
+		column.platformCommands = rawColumn.PlatformCommands
+		column.format, column.prefix, column.suffix = rawColumn.Format, rawColumn.Prefix, rawColumn.Suffix
+		if rawColumn.Replace != nil {
+			column.replacePattern, err = regexp.Compile(rawColumn.Replace.Pattern)
+			if err != nil {
+				return plugin{}, nil, fmt.Errorf("column %s: invalid replace pattern: %w", rawColumn.ID, err)
+			}
+			column.replacement = rawColumn.Replace.With
 		}
 		if seenColumns[column.id] {
 			return plugin{}, nil, fmt.Errorf("plug-in %s: duplicate column %q", pluginLabel(result, path), column.id)
@@ -223,10 +260,22 @@ func loadPluginFile(path string) (plugin, []string, error) {
 			warnings = append(warnings, fmt.Sprintf("plug-in %s: hotkey %q is already used by a built-in key and is ignored", pluginLabel(result, path), key))
 			continue
 		}
-		hotkey, err := buildPluginHotkey(rawHotkey.Key, rawHotkey.Description, rawHotkey.Command, rawHotkey.Commands, rawHotkey.Input, rawHotkey.Confirm, rawHotkey.Shell, rawHotkey.If, rawHotkey.Reload)
+		command := rawHotkey.Command
+		if command == "" && len(rawHotkey.Commands) == 0 && len(rawHotkey.PlatformCommands) > 0 {
+			command = "platform command"
+		}
+		hotkey, err := buildPluginHotkey(rawHotkey.Key, rawHotkey.Description, command, rawHotkey.Commands, rawHotkey.Input, rawHotkey.Confirm, rawHotkey.Shell, rawHotkey.If, rawHotkey.Reload)
 		if err != nil {
 			return plugin{}, nil, fmt.Errorf("plug-in %s: %w", pluginLabel(result, path), err)
 		}
+		if err := validatePlatformCommands(rawHotkey.PlatformCommands); err != nil {
+			return plugin{}, nil, fmt.Errorf("plug-in %s: %w", path, err)
+		}
+		if len(rawHotkey.PlatformCommands) > 0 && len(rawHotkey.Commands) > 0 {
+			return plugin{}, nil, fmt.Errorf("hotkey %s: command_by_os cannot be combined with commands", key)
+		}
+		hotkey.command = rawHotkey.Command
+		hotkey.platformCommands = rawHotkey.PlatformCommands
 		if seenKeys[hotkey.key] {
 			warnings = append(warnings, fmt.Sprintf("plug-in %s: duplicate hotkey %q is ignored", pluginLabel(result, path), hotkey.key))
 			continue
@@ -427,12 +476,16 @@ func applyPluginVariables(plugins []plugin, overrides map[string]map[string]stri
 		columns := make([]pluginColumn, len(p.columns))
 		copy(columns, p.columns)
 		for j := range columns {
+			columns[j].variables = variables
+			columns[j].platformCommands = substitutePlatformCommands(columns[j].platformCommands, variables)
 			columns[j].command = substitutePlugInVariables(columns[j].command, variables)
 			columns[j].header = substitutePlugInVariables(columns[j].header, variables)
 		}
 		hotkeys := make([]pluginHotkey, len(p.hotkeys))
 		copy(hotkeys, p.hotkeys)
 		for j := range hotkeys {
+			hotkeys[j].variables = variables
+			hotkeys[j].platformCommands = substitutePlatformCommands(hotkeys[j].platformCommands, variables)
 			hotkeys[j].command = substitutePlugInVariables(hotkeys[j].command, variables)
 			for k, item := range hotkeys[j].commands {
 				hotkeys[j].commands[k] = substitutePlugInVariables(item, variables)
@@ -481,7 +534,10 @@ func computePluginValues(item entry, columns []pluginColumn, git *gitInfo, dir s
 	var mu sync.Mutex
 	for _, column := range columns {
 		if column.value != pluginValueCommand {
-			values[column.id] = computePluginColumnValue(item, column, git, dir)
+			value := computePluginColumnValue(item, column, git, dir)
+			mu.Lock()
+			values[column.id] = value
+			mu.Unlock()
 			continue
 		}
 		wg.Add(1)
@@ -528,7 +584,7 @@ func computePluginColumnValue(item entry, column pluginColumn, git *gitInfo, dir
 	}
 	value := hex.EncodeToString(digest.Sum(nil))
 	if column.truncate > 0 && column.truncate < len(value) {
-		value = value[:column.truncate]
+		value = truncatePluginValue(value, column.truncate)
 	}
 	return value
 }
@@ -542,10 +598,17 @@ func computePluginCommandValue(column pluginColumn, item entry, dir string) stri
 	if item.isParent || item.isReturn {
 		return ""
 	}
-	command := expandHotkeyCommand(column.command, item, dir)
+	command := expandHotkeyCommand(selectPlatformCommand(column.command, column.platformCommands), item, dir)
+	if strings.TrimSpace(command) == "" {
+		return "ERR"
+	}
+	pluginCommandSlots <- struct{}{}
+	defer func() { <-pluginCommandSlots }()
 	ctx, cancel := context.WithTimeout(context.Background(), pluginCommandTimeout)
 	defer cancel()
 	cmd := pluginShellCommandContext(ctx, command, dir, "")
+	cmd.Env = pluginEnvironment(item, dir, "", column.variables)
+	cmd.WaitDelay = time.Second
 	output, err := cmd.Output()
 	value := strings.TrimSpace(string(output))
 	if ctx.Err() != nil {
@@ -557,9 +620,14 @@ func computePluginCommandValue(column pluginColumn, item entry, dir string) stri
 	if value == "" {
 		return "—"
 	}
-	if column.truncate > 0 && column.truncate < len(value) {
-		value = value[:column.truncate]
+	if column.replacePattern != nil {
+		value = column.replacePattern.ReplaceAllString(value, column.replacement)
 	}
+	if column.format != "" {
+		value = strings.ReplaceAll(column.format, "{value}", value)
+	}
+	value = column.prefix + value + column.suffix
+	value = truncatePluginValue(value, column.truncate)
 	return value
 }
 
@@ -764,7 +832,10 @@ func expandHotkeyCommand(command string, item entry, dir string) string {
 // failure aborts the list. input is the value the user typed for an input:
 // prompt; it expands as {input} after the entry placeholders.
 func runPluginCommand(hotkey pluginHotkey, item entry, dir, input string) error {
-	steps := []string{hotkey.command}
+	steps := []string{selectPlatformCommand(hotkey.command, hotkey.platformCommands)}
+	if strings.TrimSpace(steps[0]) == "" && len(hotkey.commands) == 0 {
+		return fmt.Errorf("no command for %s", runtime.GOOS)
+	}
 	if len(hotkey.commands) > 0 {
 		steps = hotkey.commands
 	}
@@ -774,6 +845,7 @@ func runPluginCommand(hotkey pluginHotkey, item entry, dir, input string) error 
 			command = strings.ReplaceAll(command, "{input}", input)
 		}
 		cmd := pluginShellCommandContext(context.Background(), command, dir, hotkey.shell)
+		cmd.Env = pluginEnvironment(item, dir, input, hotkey.variables)
 		output, err := cmd.CombinedOutput()
 		if err != nil {
 			detail := strings.TrimSpace(string(output))
@@ -828,4 +900,55 @@ func pluginColumnByID(plugins []plugin, id columnID) *pluginColumn {
 		}
 	}
 	return nil
+}
+
+// pluginCommandSlots limits command subprocesses across concurrent directory loads.
+var pluginCommandSlots = make(chan struct{}, 8)
+
+func validatePlatformCommands(commands map[string]string) error {
+	for key, command := range commands {
+		if key != "darwin" && key != "linux" && key != "windows" {
+			return fmt.Errorf("unknown command_by_os platform %q", key)
+		}
+		if strings.TrimSpace(command) == "" {
+			return fmt.Errorf("empty command_by_os command for %s", key)
+		}
+	}
+	return nil
+}
+func selectPlatformCommand(fallback string, commands map[string]string) string {
+	if command, ok := commands[runtime.GOOS]; ok {
+		return command
+	}
+	return fallback
+}
+func pluginEnvironment(item entry, dir, input string, variables map[string]string) []string {
+	env := os.Environ()
+	if absolute, err := filepath.Abs(item.path); err == nil {
+		item.path = absolute
+	}
+	if absolute, err := filepath.Abs(dir); err == nil {
+		dir = absolute
+	}
+	// Append overrides last; os/exec resolves duplicate keys to their last value.
+	env = append(env, "LX_PATH="+item.path, "LX_NAME="+item.name, "LX_DIR="+dir, "LX_INPUT="+input)
+	for name, value := range variables {
+		env = append(env, "LX_VAR_"+strings.ToUpper(hex.EncodeToString([]byte(name)))+"="+value)
+	}
+	return env
+}
+func truncatePluginValue(value string, length int) string {
+	chars := []rune(value)
+	if length > 0 && len(chars) > length {
+		return string(chars[:length])
+	}
+	return value
+}
+
+func substitutePlatformCommands(commands map[string]string, variables map[string]string) map[string]string {
+	result := make(map[string]string, len(commands))
+	for osName, command := range commands {
+		result[osName] = substitutePlugInVariables(command, variables)
+	}
+	return result
 }

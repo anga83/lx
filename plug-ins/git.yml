@@ -1,16 +1,14 @@
-# Show the git status of each file and directory: "mod" (modified in the
-# working tree), "stg" (staged changes), "new" (untracked), "ign" (ignored),
-# or "ok" (unchanged, i.e. committed in the current state). Outside a git
-# repository every row shows "-". Directories aggregate the most significant
-# status of their contents. Requires git on PATH.
-# Copy this file to ~/.config/lx/plug-ins/ to activate it, then add the
-# column id "git" to the columns list in ~/.config/lx/config.yml or toggle it
-# in the columns dialog (v).
+# Requires Python 3 on PATH and Git.
 name: git
-version: v0.2
+version: v0.3
 description: Git status column
 columns:
   - id: git
     header: GIT
-    value: git
+    value: command
+    command: >-
+      python3 -c "import os,subprocess; d=os.environ['LX_DIR']; n=os.environ['LX_NAME']; r=subprocess.run(['git','-C',d,'status','--porcelain=v1','-z','--ignored','--untracked-files=all','--no-renames','--',':(literal)'+n],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL); codes=[x[:2].decode('ascii','replace') for x in r.stdout.split(b'\0') if len(x)>=4]; labels=[('ign' if x=='!!' else 'new' if x=='??' else 'mod' if x[1] in 'MTD' else 'stg' if x[0]!=' ' else 'mod') for x in codes]; print('-' if r.returncode else next((v for v in ['mod','stg','new','ign'] if v in labels),'ok'))"
+    command_by_os:
+      windows: >-
+        py -3 -c "import os,subprocess; d=os.environ['LX_DIR']; n=os.environ['LX_NAME']; r=subprocess.run(['git','-C',d,'status','--porcelain=v1','-z','--ignored','--untracked-files=all','--no-renames','--',':(literal)'+n],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL); codes=[x[:2].decode('ascii','replace') for x in r.stdout.split(b'\0') if len(x)>=4]; labels=[('ign' if x=='!!' else 'new' if x=='??' else 'mod' if x[1] in 'MTD' else 'stg' if x[0]!=' ' else 'mod') for x in codes]; print('-' if r.returncode else next((v for v in ['mod','stg','new','ign'] if v in labels),'ok'))"
     width: 4

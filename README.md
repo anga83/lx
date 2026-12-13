@@ -236,7 +236,10 @@ lines. Plug-ins can declare `variables:` with defaults that you override per
 plug-in from `config.yml` (`plugins:` key), so a shipped plug-in can be tuned
 without editing its file. Hotkeys can ask for a value (`input:`), require a
 confirmation, chain several commands, and run only for files or directories.
-The format is documented in
+Commands can select an operating system, receive entry data in environment
+variables and format column output. The Git and MD5 examples require Python 3
+(MD5 requires Python 3.11 or newer); the Git example also requires Git.
+The format and trust model are documented in
 [`plug-ins/Plug-ins.md`](plug-ins/Plug-ins.md).
 
 Instead of copying files by hand, `lx --install-plug-ins` connects to the
