@@ -1,0 +1,43 @@
+# Optional EXIF/IPTC columns for image files. Requires ExifTool on PATH.
+# Copy to ~/.config/lx/plug-ins/ and toggle the columns with `v`.
+name: exif
+version: v0.1
+description: EXIF and IPTC metadata columns
+dependencies:
+  mandatory: [exiftool]
+columns:
+  - id: exif_model
+    header: EXIF - Model
+    value: command
+    command: >-
+      exiftool -s3 -f - -Make -Model "$LX_PATH" | awk 'BEGIN{n=0} {if ($0 != "-") {a[n++]=$0}} END {if(n==0) print "-"; else if(n==1) print a[0]; else print a[0] " " a[1]}'
+    command_by_os:
+      windows: >-
+        exiftool -s3 -f - -Make -Model "%LX_PATH%" | py -3 -c "import sys; v=[x.strip() for x in sys.stdin if x.strip()!='-']; print(' '.join(v) if v else '-')"
+  - id: exif_date_taken
+    header: EXIF - Date Taken
+    value: command
+    command: exiftool -s3 -f - -DateTimeOriginal "$LX_PATH"
+    command_by_os:
+      windows: exiftool -s3 -f - -DateTimeOriginal "%LX_PATH%"
+  - id: exif_dimensions
+    header: EXIF - Dimensions
+    value: command
+    command: exiftool -s3 -f - -ImageWidth -ImageLength "$LX_PATH" | awk 'BEGIN{n=0} {if ($0 != "-") {a[n++]=$0}} END {if(n<2) print "-"; else print a[0] " x " a[1]}'
+    command_by_os:
+      windows: >-
+        exiftool -s3 -f - -ImageWidth -ImageLength "%LX_PATH%" | py -3 -c "import sys; v=[x.strip() for x in sys.stdin if x.strip()!='-']; print(v[0]+' x '+v[1] if len(v)>=2 else '-')"
+  - id: exif_description
+    header: EXIF - Description
+    value: command
+    command: >-
+      exiftool -s3 -f - -ImageDescription "$LX_PATH" | awk 'NF && $0 != "-" {print; found=1} END {if (!found) exit 1}' || exiftool -s3 -f - -SpecialInstructions "$LX_PATH" | awk 'NF && $0 != "-" {print; found=1} END {if (!found) print "-"}'
+    command_by_os:
+      windows: >-
+        exiftool -s3 -f - -ImageDescription "%LX_PATH%" | py -3 -c "import sys; v=sys.stdin.read().strip(); print(v if v and v!='-' else '',end='')" || exiftool -s3 -f - -SpecialInstructions "%LX_PATH%" | py -3 -c "import sys; v=sys.stdin.read().strip(); print(v if v and v!='-' else '-')"
+  - id: exif_comment
+    header: EXIF - Comment
+    value: command
+    command: exiftool -s3 -f - -UserComment "$LX_PATH"
+    command_by_os:
+      windows: exiftool -s3 -f - -UserComment "%LX_PATH%"

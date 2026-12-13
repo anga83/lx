@@ -5,6 +5,7 @@
 # only name files that live in this directory.
 plug-ins:
   - git.yml
+  - exif.yml
   - lines.yml
   - md5.yml
   - zip.yml

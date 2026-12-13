@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Add the optional `exif.yml` plug-in with EXIF and IPTC image metadata columns.
+
+
 ## [1.6.1] - 2026-12-13
 
 ### Added
