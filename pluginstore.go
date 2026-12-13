@@ -28,6 +28,7 @@ type storePlugIn struct {
 	version      string
 	localVersion string
 	description  string
+	dependencies pluginDependencies
 	active       bool
 	disabled     bool
 	checked      bool
@@ -36,6 +37,35 @@ type storePlugIn struct {
 
 type catalogFile struct {
 	PlugIns []string `yaml:"plug-ins"`
+}
+
+func formatPlugInDependencies(dependencies pluginDependencies) string {
+	var parts []string
+	if len(dependencies.Mandatory) > 0 {
+		var mandatory []string
+		for _, name := range dependencies.Mandatory {
+			if _, err := exec.LookPath(name); err != nil {
+				mandatory = append(mandatory, name+" (missing)")
+			} else {
+				mandatory = append(mandatory, name)
+			}
+		}
+		parts = append(parts, "required: "+strings.Join(mandatory, ", "))
+	}
+	if len(dependencies.Optional) > 0 {
+		var available []string
+		for _, name := range dependencies.Optional {
+			if _, err := exec.LookPath(name); err == nil {
+				available = append(available, name)
+			}
+		}
+		if len(available) == 0 {
+			parts = append(parts, "optional tools: none found")
+		} else {
+			parts = append(parts, "optional available: "+strings.Join(available, ", "))
+		}
+	}
+	return strings.Join(parts, "; ")
 }
 
 // parsePlugInMeta decodes a plug-in file's YAML with the same strictness as
@@ -148,7 +178,7 @@ func collectStorePlugIns() ([]storePlugIn, error) {
 		if err != nil {
 			return nil, fmt.Errorf("remote plug-in %s: %w", name, err)
 		}
-		item := storePlugIn{file: name, description: meta.Description, version: strings.TrimSpace(meta.Version)}
+		item := storePlugIn{file: name, description: meta.Description, dependencies: meta.Dependencies, version: strings.TrimSpace(meta.Version)}
 		item.name = strings.TrimSpace(meta.Name)
 		if item.name == "" {
 			item.name = strings.TrimSuffix(name, filepath.Ext(name))
@@ -414,6 +444,9 @@ func (m plugInDialogModel) View() string {
 		}
 		if item.description != "" {
 			label += "  " + item.description
+		}
+		if dependencyNote := formatPlugInDependencies(item.dependencies); dependencyNote != "" {
+			label += "  " + dependencyNote
 		}
 		lines = append(lines, fit(label, width))
 	}

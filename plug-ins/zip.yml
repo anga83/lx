@@ -1,8 +1,19 @@
-# Zip the selected file or directory into "<name>.zip" next to it.
+# Create a ZIP archive or extract a supported archive into a sibling folder.
 # Copy this file to ~/.config/lx/plug-ins/ to activate it.
 name: zip
-version: v0.3
-description: zip the selected entry
+version: v0.4
+description: zip and extract archives
+dependencies:
+  mandatory:
+    - zip
+  optional:
+    - unzip
+    - unrar
+    - 7z
+    - 7zz
+    - unar
+    - bsdtar
+    - tar
 hotkeys:
   - key: z
     description: zip selection
@@ -11,4 +22,79 @@ hotkeys:
     command_by_os:
       windows: >-
         powershell -NoProfile -Command "Compress-Archive -LiteralPath $env:LX_PATH -DestinationPath ($env:LX_PATH + '.zip')"
+    reload: true
+  - key: Z
+    description: extract archive
+    if: file
+    command: |
+      archive="$LX_PATH"
+      lower=$(printf '%s' "$archive" | tr '[:upper:]' '[:lower:]')
+      case "$lower" in
+        *.tar.gz|*.tar.bz2|*.tar.xz|*.tar.zst) output="${archive%.*.*}" ;;
+        *.tgz) output="${archive%.tgz}" ;;
+        *.tbz2) output="${archive%.tbz2}" ;;
+        *.txz) output="${archive%.txz}" ;;
+        *) output="${archive%.*}" ;;
+      esac
+      if [ -d "$archive" ]; then
+        echo "Select an archive file" >&2
+        exit 1
+      fi
+      if [ -e "$output" ]; then
+        echo "Extraction folder already exists: $output" >&2
+        exit 1
+      fi
+      mkdir -p "$output" || exit 1
+      extract_7z() {
+        if command -v 7z >/dev/null 2>&1; then 7z x -y -aos "-o$output" "$archive"
+        elif command -v 7zz >/dev/null 2>&1; then 7zz x -y -aos "-o$output" "$archive"
+        else return 127
+        fi
+      }
+      no_extractor() {
+        rmdir "$output" 2>/dev/null
+        echo "$1" >&2
+        exit 127
+      }
+      case "$lower" in
+        *.zip)
+          if command -v unzip >/dev/null 2>&1; then unzip -n "$archive" -d "$output"
+          elif extract_7z; then :
+          elif command -v bsdtar >/dev/null 2>&1; then bsdtar -xf "$archive" -C "$output"
+          else no_extractor "Install unzip, 7z, 7zz, or bsdtar to extract ZIP archives"
+          fi
+          ;;
+        *.rar)
+          if command -v unrar >/dev/null 2>&1; then unrar x -o- "$archive" "$output/"
+          elif extract_7z; then :
+          elif command -v unar >/dev/null 2>&1; then unar -o "$output" "$archive"
+          elif command -v bsdtar >/dev/null 2>&1; then bsdtar -xf "$archive" -C "$output"
+          else no_extractor "Install unrar, 7z, 7zz, unar, or bsdtar to extract RAR archives"
+          fi
+          ;;
+        *.7z)
+          if extract_7z; then :
+          elif command -v unar >/dev/null 2>&1; then unar -o "$output" "$archive"
+          elif command -v bsdtar >/dev/null 2>&1; then bsdtar -xf "$archive" -C "$output"
+          else no_extractor "Install 7z, 7zz, unar, or bsdtar to extract 7z archives"
+          fi
+          ;;
+        *.tar|*.tar.gz|*.tgz|*.tar.bz2|*.tbz2|*.tar.xz|*.txz|*.tar.zst)
+          if command -v tar >/dev/null 2>&1; then tar -xf "$archive" -C "$output"
+          elif extract_7z; then :
+          elif command -v unar >/dev/null 2>&1; then unar -o "$output" "$archive"
+          else no_extractor "Install tar, 7z, 7zz, or unar to extract TAR archives"
+          fi
+          ;;
+        *)
+          if extract_7z; then :
+          elif command -v unar >/dev/null 2>&1; then unar -o "$output" "$archive"
+          elif command -v bsdtar >/dev/null 2>&1; then bsdtar -xf "$archive" -C "$output"
+          else no_extractor "Archive format not recognized; install 7z, unar, or bsdtar"
+          fi
+          ;;
+      esac
+    command_by_os:
+      windows: >-
+        powershell -NoProfile -Command "$a=$env:LX_PATH; $l=$a.ToLowerInvariant(); if ($l.EndsWith('.tar.gz') -or $l.EndsWith('.tar.bz2') -or $l.EndsWith('.tar.xz') -or $l.EndsWith('.tar.zst')) { $base=[IO.Path]::GetFileNameWithoutExtension([IO.Path]::GetFileNameWithoutExtension($a)) } else { $base=[IO.Path]::GetFileNameWithoutExtension($a) }; $out=Join-Path (Split-Path -Parent $a) $base; if (Test-Path -LiteralPath $out) { Write-Error ('Extraction folder already exists: ' + $out); exit 1 }; New-Item -ItemType Directory -Path $out | Out-Null; if ($l.EndsWith('.zip')) { Expand-Archive -LiteralPath $a -DestinationPath $out; exit $LASTEXITCODE }; if ($l.EndsWith('.rar')) { $rar=Get-Command unrar -ErrorAction SilentlyContinue; if ($rar) { & $rar.Source x -o- $a ($out + [IO.Path]::DirectorySeparatorChar); exit $LASTEXITCODE } }; $seven=Get-Command 7z -ErrorAction SilentlyContinue; if (-not $seven) { $seven=Get-Command 7zz -ErrorAction SilentlyContinue }; if ($seven) { & $seven.Source x -y -aos ('-o' + $out) $a; exit $LASTEXITCODE }; if ($l.EndsWith('.tar') -or $l.EndsWith('.tar.gz') -or $l.EndsWith('.tgz') -or $l.EndsWith('.tar.bz2') -or $l.EndsWith('.tbz2') -or $l.EndsWith('.tar.xz') -or $l.EndsWith('.txz')) { tar -xf $a -C $out; exit $LASTEXITCODE }; Remove-Item -LiteralPath $out -Force; Write-Error 'Install unrar, 7z, or 7zz to extract this archive format'; exit 127"
     reload: true

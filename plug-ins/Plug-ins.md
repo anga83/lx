@@ -38,6 +38,10 @@ name: my-plugin        # optional, defaults to the file name without extension
 version: v0.1          # optional free-form version tag, shown in error messages
 description: One line  # optional
 
+dependencies:           # optional, commands used by this plug-in
+  mandatory: [zip]      # required for the main feature; missing tools are noted in the store
+  optional: [unzip, 7z] # extra tools enable additional formats/features
+
 variables:             # optional, see "Variables" below
   hash-length: "8"     # defaults, overridable from config.yml
 
@@ -162,6 +166,18 @@ interpreter:
   Unix-like systems and `cmd /c` on Windows.
 - Plug-in variables (see above) are substituted into `command:`, `commands:`,
   and the `input:` prompt text.
+- `dependencies:` documents command-line tools used by the plug-in. `mandatory`
+  lists tools required by its main feature; `optional` lists tools that add
+  formats or extra capabilities. The plug-in store reports missing mandatory
+  tools and which optional tools are available. Commands still select tools
+  at runtime, so the metadata does not install or block plug-ins.
+
+The shipped `zip` plug-in uses `z` to create a ZIP archive and `Z` (Shift+Z)
+to extract an archive into a sibling folder. Creating ZIP archives requires
+`zip` on Unix-like systems; extraction uses available tools in this order as
+appropriate for the format: `unzip`, `unrar`, `7z`/`7zz`, `unar`, `bsdtar`, or
+`tar`. On Windows, PowerShell handles ZIP files, while `7z`/`7zz` and `tar`
+support additional formats.
 
 ## Semantics
 

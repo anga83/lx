@@ -71,20 +71,27 @@ type pluginHotkey struct {
 }
 
 type plugin struct {
-	name        string
-	version     string
-	description string
-	variables   map[string]string
-	columns     []pluginColumn
-	hotkeys     []pluginHotkey
+	name         string
+	version      string
+	description  string
+	dependencies pluginDependencies
+	variables    map[string]string
+	columns      []pluginColumn
+	hotkeys      []pluginHotkey
+}
+
+type pluginDependencies struct {
+	Mandatory []string `yaml:"mandatory"`
+	Optional  []string `yaml:"optional"`
 }
 
 type pluginFile struct {
-	Name        string         `yaml:"name"`
-	Version     string         `yaml:"version"`
-	Description string         `yaml:"description"`
-	Variables   map[string]any `yaml:"variables"`
-	Columns     []struct {
+	Name         string             `yaml:"name"`
+	Version      string             `yaml:"version"`
+	Description  string             `yaml:"description"`
+	Dependencies pluginDependencies `yaml:"dependencies"`
+	Variables    map[string]any     `yaml:"variables"`
+	Columns      []struct {
 		ID               string            `yaml:"id"`
 		Header           string            `yaml:"header"`
 		Value            string            `yaml:"value"`
@@ -211,8 +218,11 @@ func loadPluginFile(path string) (plugin, []string, error) {
 		base := filepath.Base(path)
 		name = strings.TrimSuffix(base, filepath.Ext(base))
 	}
-	result := plugin{name: name, version: strings.TrimSpace(raw.Version), description: raw.Description}
+	result := plugin{name: name, version: strings.TrimSpace(raw.Version), description: raw.Description, dependencies: raw.Dependencies}
 	var warnings []string
+	if err := validatePluginDependencies(raw.Dependencies); err != nil {
+		return plugin{}, nil, fmt.Errorf("plug-in %s: %w", pluginLabel(result, path), err)
+	}
 
 	variables, err := buildPlugInVariables(raw.Variables)
 	if err != nil {
@@ -284,6 +294,25 @@ func loadPluginFile(path string) (plugin, []string, error) {
 		result.hotkeys = append(result.hotkeys, hotkey)
 	}
 	return result, warnings, nil
+}
+
+func validatePluginDependencies(dependencies pluginDependencies) error {
+	seen := make(map[string]string)
+	for category, names := range map[string][]string{
+		"mandatory": dependencies.Mandatory,
+		"optional":  dependencies.Optional,
+	} {
+		for _, name := range names {
+			if name == "" || name != strings.TrimSpace(name) || strings.ContainsAny(name, "/\\") {
+				return fmt.Errorf("dependency %q in %s must be a command name", name, category)
+			}
+			if previous, exists := seen[name]; exists {
+				return fmt.Errorf("dependency %q is listed as both or repeated in %s and %s", name, previous, category)
+			}
+			seen[name] = category
+		}
+	}
+	return nil
 }
 
 // pluginLabel identifies a plug-in in error and warning messages, using its

@@ -39,6 +39,25 @@ func withPlugInStoreServer(t *testing.T, files map[string]string) {
 const md5PlugInYML = "name: md5\nversion: v0.2\ndescription: MD5 hash column\ncolumns:\n  - id: md5\n    value: md5\n"
 const zipPlugInYML = "name: zip\nversion: v0.1\ndescription: Zip hotkey\nhotkeys:\n  - key: z\n    command: zip -r \"{name}.zip\" \"{name}\"\n"
 
+func TestPlugInDialogShowsDependencyAvailability(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "unzip"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	model := newPlugInDialog("Install plug-ins", []storePlugIn{{
+		name: "zip", dependencies: pluginDependencies{
+			Mandatory: []string{"zip"}, Optional: []string{"unzip", "unrar"},
+		},
+	}}, nil)
+	view := model.View()
+	for _, want := range []string{"required: zip (missing)", "optional available: unzip"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("plug-in dialog missing dependency information %q:\n%s", want, view)
+		}
+	}
+}
+
 func TestFetchCatalogValidatesEntries(t *testing.T) {
 	withPlugInStoreServer(t, map[string]string{
 		"catalog.yml": "plug-ins:\n  - md5.yml\n  - zip.yml\n",

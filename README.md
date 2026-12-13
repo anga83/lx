@@ -229,7 +229,8 @@ case-insensitively); rename a file to another extension, for example
 added to the `columns` list above, passed to `--columns`, or toggled in the
 columns dialog (`v`). Plug-in hotkeys act on the selected entry and appear in
 the help (`?`). Four examples ship in the repository's `plug-ins/` directory:
-`zip.yml` adds a `z` hotkey that zips the selected entry, `md5.yml` adds an
+`zip.yml` adds `z` to create ZIP files and `Z` (Shift+Z) to extract supported
+archive formats, `md5.yml` adds an
 optional MD5 column, `git.yml` adds an optional column with each entry's
 git status, and `lines.yml` demonstrates a command-based column that counts
 lines. Plug-ins can declare `variables:` with defaults that you override per
@@ -239,6 +240,8 @@ confirmation, chain several commands, and run only for files or directories.
 Commands can select an operating system, receive entry data in environment
 variables and format column output. The Git and MD5 examples require Python 3
 (MD5 requires Python 3.11 or newer); the Git example also requires Git.
+Plug-ins can list mandatory and optional command-line dependencies; the plug-in
+store shows missing required tools and available optional tools.
 The format and trust model are documented in
 [`plug-ins/Plug-ins.md`](plug-ins/Plug-ins.md).
 

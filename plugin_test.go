@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -91,6 +92,8 @@ func TestLoadPluginFileRejectsInvalidPlugIns(t *testing.T) {
 		{"builtin column", "columns:\n  - id: size\n    value: md5\n", "built-in column"},
 		{"bad id", "columns:\n  - id: Has Space\n    value: md5\n", "lowercase letters"},
 		{"negative truncate", "columns:\n  - id: a\n    value: md5\n    truncate: -1\n", "truncate"},
+		{"invalid dependency path", "dependencies:\n  mandatory: [/usr/bin/zip]\n", "must be a command name"},
+		{"duplicate dependency", "dependencies:\n  mandatory: [zip]\n  optional: [zip]\n", "listed as both or repeated"},
 		{"missing command", "hotkeys:\n  - key: z\n    description: nothing\n", "command is required"},
 		{"duplicate column", "columns:\n  - id: a\n    value: md5\n  - id: a\n    value: md5\n", "duplicate column"},
 		{"empty hotkey key", "hotkeys:\n  - key: \"\"\n    command: true\n", "key is required"},
@@ -366,6 +369,92 @@ func TestShippedDemoPlugInsAreValid(t *testing.T) {
 		if len(plug.columns) == 0 && len(plug.hotkeys) == 0 {
 			t.Errorf("shipped plug-in %s defines nothing", name)
 		}
+	}
+}
+
+func TestZipPlugInDeclaresDependenciesAndExtractionHotkey(t *testing.T) {
+	plug, _, err := loadPluginFile(filepath.Join("plug-ins", "zip.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plug.version != "v0.4" || !strings.Contains(plug.description, "extract") {
+		t.Errorf("zip metadata = version %q description %q", plug.version, plug.description)
+	}
+	if !slices.Equal(plug.dependencies.Mandatory, []string{"zip"}) {
+		t.Errorf("mandatory dependencies = %v, want [zip]", plug.dependencies.Mandatory)
+	}
+	wantOptional := []string{"unzip", "unrar", "7z", "7zz", "unar", "bsdtar", "tar"}
+	if !slices.Equal(plug.dependencies.Optional, wantOptional) {
+		t.Errorf("optional dependencies = %v, want %v", plug.dependencies.Optional, wantOptional)
+	}
+	var extract *pluginHotkey
+	for i := range plug.hotkeys {
+		if plug.hotkeys[i].key == "Z" {
+			extract = &plug.hotkeys[i]
+		}
+	}
+	if extract == nil || !extract.reload || extract.runOn != "file" || !strings.Contains(extract.description, "extract") {
+		t.Fatalf("extract hotkey = %#v, want Z, file-only, reload-enabled extraction", extract)
+	}
+}
+
+func TestZipPlugInExtractionSelectsAvailableTools(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("tests the POSIX extraction command")
+	}
+	plug, _, err := loadPluginFile(filepath.Join("plug-ins", "zip.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var extract pluginHotkey
+	for _, hotkey := range plug.hotkeys {
+		if hotkey.key == "Z" {
+			extract = hotkey
+		}
+	}
+
+	bin := t.TempDir()
+	argsFile := filepath.Join(t.TempDir(), "args.txt")
+	for _, tool := range []string{"unzip", "unrar", "7z", "tar"} {
+		path := filepath.Join(bin, tool)
+		if err := os.WriteFile(path, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$LX_TEST_ARGS\"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("LX_TEST_ARGS", argsFile)
+
+	for _, test := range []struct {
+		extension string
+		tool      string
+	}{
+		{"zip", "unzip"},
+		{"rar", "unrar"},
+		{"7z", "7z"},
+		{"tar.gz", "tar"},
+	} {
+		t.Run(test.extension, func(t *testing.T) {
+			archive := filepath.Join(t.TempDir(), "sample."+test.extension)
+			if err := os.WriteFile(archive, []byte("archive"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := runPluginCommand(extract, entry{name: filepath.Base(archive), path: archive}, filepath.Dir(archive), ""); err != nil {
+				t.Fatalf("extract command: %v", err)
+			}
+			args, err := os.ReadFile(argsFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(args), archive) {
+				t.Errorf("%s did not receive archive path %q: %q", test.tool, archive, args)
+			}
+			if test.tool == "unzip" && !strings.Contains(string(args), "-n") {
+				t.Errorf("unzip should avoid overwriting existing files: %q", args)
+			}
+			if _, err := os.Stat(strings.TrimSuffix(archive, "."+test.extension)); err != nil {
+				t.Errorf("extraction destination was not created: %v", err)
+			}
+		})
 	}
 }
 
