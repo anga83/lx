@@ -99,7 +99,7 @@ Windows, run the downloaded or built `lx.exe` the same way.
 | `j` / `k` | Move down / up when not searching |
 | `Enter` | Open a directory, or ask before opening a file |
 | `Tab` | Follow the selected symlink (file links navigate to the target's parent) |
-| `y` / `Y` | Copy the selected entry's full path / name to the clipboard |
+| `y` / `Y` | Copy the selected entry's name / absolute path to the clipboard |
 | `Space` | Preview the selected file or directory in Quick Look (macOS; not while searching) |
 | `Backspace` | Go to the parent directory; while searching, delete the last query character and exit search when empty |
 | `/` | Start a live search in the current directory |

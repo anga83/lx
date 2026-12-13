@@ -584,7 +584,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.loading || m.err != "" || m.cursor >= len(entries) {
 				return m, nil
 			}
-			text, label := copySelection(entries[m.cursor], msg.String() == "Y")
+			text, label := copySelection(entries[m.cursor], msg.String() == "y")
 			return m, copyEntryCmd(text, label)
 		case "esc", "escape":
 			if m.showHelp {
@@ -842,8 +842,8 @@ func (m model) helpSections() []helpSection {
 			{"Backspace", "parent"},
 			{"Tab", "follow link"},
 			{"click", "select"},
-			{"y", "copy path"},
-			{"Y", "copy name"},
+			{"y", "copy name"},
+			{"Y", "copy absolute path"},
 		}},
 		{label: "Search", pairs: []helpPair{
 			{"/", "filter"},
@@ -1400,7 +1400,7 @@ func statusItemLabel(item string, width int) string {
 		return "u"
 	case "copy":
 		if width >= 38 {
-			return "y copy path"
+			return "y copy name"
 		}
 		return "y"
 	default:
@@ -1444,7 +1444,7 @@ func openFileCmd(path string) tea.Cmd {
 }
 
 // copySelection returns the clipboard text and its status-line label for the
-// selected entry: the full path by default, the bare name with Shift+Y.
+// selected entry: the bare name when nameOnly is true, otherwise the full path.
 func copySelection(item entry, nameOnly bool) (string, string) {
 	if nameOnly {
 		return item.name, "name"

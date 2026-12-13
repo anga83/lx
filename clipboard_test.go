@@ -128,11 +128,11 @@ func keyPress(key string) tea.KeyMsg {
 
 func TestCopySelectionLabels(t *testing.T) {
 	item := entry{name: "notes.txt", path: "/tmp/parent/notes.txt"}
-	if text, label := copySelection(item, false); text != item.path || label != "path" {
-		t.Errorf("copySelection path = %q, %q", text, label)
-	}
 	if text, label := copySelection(item, true); text != item.name || label != "name" {
 		t.Errorf("copySelection name = %q, %q", text, label)
+	}
+	if text, label := copySelection(item, false); text != item.path || label != "path" {
+		t.Errorf("copySelection path = %q, %q", text, label)
 	}
 }
 
@@ -226,7 +226,7 @@ func TestHelpListsCopyKeys(t *testing.T) {
 }
 
 func TestStatusBarCopyItem(t *testing.T) {
-	if got := statusItemLabel("copy", 80); got != "y copy path" {
+	if got := statusItemLabel("copy", 80); got != "y copy name" {
 		t.Errorf("statusItemLabel(copy, 80) = %q", got)
 	}
 	if got := statusItemLabel("copy", 20); got != "y" {
