@@ -41,7 +41,13 @@ const zipPlugInYML = "name: zip\nversion: v0.1\ndescription: Zip hotkey\nhotkeys
 
 func TestPlugInDialogShowsDependencyAvailability(t *testing.T) {
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "unzip"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+	name := "unzip"
+	content := []byte("#!/bin/sh\nexit 0\n")
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+		content = nil // LookPath only checks that the Windows executable exists.
+	}
+	if err := os.WriteFile(filepath.Join(bin, name), content, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
