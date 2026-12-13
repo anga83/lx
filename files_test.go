@@ -222,6 +222,23 @@ func TestSymlinkNameUsesItsOwnStyle(t *testing.T) {
 	}
 }
 
+func TestDirectoryRowsKeepFollowingColumnsAligned(t *testing.T) {
+	m := model{}
+	layout := []columnLayout{
+		{id: columnName, width: 18},
+		{id: columnSize, width: 8},
+		{id: columnModified, width: 12},
+	}
+	item := entry{name: "folder", isDir: true}
+	wantWidth := layout[0].width + layout[1].width + layout[2].width + lipgloss.Width(columnGap(layout))*(len(layout)-1)
+	for _, selected := range []bool{false, true} {
+		row := m.renderEntry(item, layout, selected)
+		if got := lipgloss.Width(row); got != wantWidth {
+			t.Errorf("directory row width with selected=%t is %d, want %d: %q", selected, got, wantWidth, row)
+		}
+	}
+}
+
 func TestTabFollowsSymlinksAndReturnRestoresSelection(t *testing.T) {
 	root := t.TempDir()
 	sourceDir := filepath.Join(root, "source")

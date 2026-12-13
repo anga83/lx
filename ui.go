@@ -1324,7 +1324,11 @@ func (m model) renderEntry(item entry, layout []columnLayout, selected bool) str
 					name = symlinkStyle.Render(name)
 				}
 			}
-			cells[i] = fit(indent+name, column.width)
+			// renderFilename already accounts for the directory marker and
+			// returns the requested visible width. Do not truncate its styled
+			// ANSI output again with runewidth.Truncate, which counts escape
+			// sequences as printable text and shifts every later column left.
+			cells[i] = indent + name
 			continue
 		}
 		value := fit(m.columnValue(item, column.id, column.width), column.width)
