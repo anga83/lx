@@ -1,12 +1,17 @@
 # Changelog
 
-## [Unreleased]
+## [1.6.1] - 2026-12-13
 
 ### Added
 
 - The `zip` plug-in adds `Z` (Shift+Z) to extract ZIP, RAR, 7z, TAR, and
   related archives using available system tools. Plug-in YAML can document
   mandatory and optional command dependencies, which the plug-in store reports.
+- `/` search now returns recursive matches progressively, grouped by directory.
+
+### Fixed
+
+- Kept columns aligned after unselected directory names with colored markers.
 
 ## [1.6.0] - 2026-12-13
 
