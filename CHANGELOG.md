@@ -1,11 +1,17 @@
 # Changelog
 
-## Unreleased
+## [1.6.2] - 2026-12-14
 
 ### Added
 
 - Add the optional `exif.yml` plug-in with EXIF and IPTC image metadata columns.
+- Display symbolic link targets beside their names in the file list.
 
+### Fixed
+
+- Keep symbolic link rows aligned with the other columns.
+- Restore directory markers on recursive search directory headings.
+- Preserve the blue symbolic link color when an entry is selected.
 
 ## [1.6.1] - 2026-12-13
 
