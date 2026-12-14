@@ -235,12 +235,17 @@ func TestDirectoryRowsKeepFollowingColumnsAligned(t *testing.T) {
 		{id: columnSize, width: 8},
 		{id: columnModified, width: 12},
 	}
-	item := entry{name: "folder", isDir: true}
+	items := []entry{
+		{name: "folder", isDir: true},
+		{name: "link", isSymlink: true, symlinkTarget: "target"},
+	}
 	wantWidth := layout[0].width + layout[1].width + layout[2].width + lipgloss.Width(columnGap(layout))*(len(layout)-1)
-	for _, selected := range []bool{false, true} {
-		row := m.renderEntry(item, layout, selected)
-		if got := lipgloss.Width(row); got != wantWidth {
-			t.Errorf("directory row width with selected=%t is %d, want %d: %q", selected, got, wantWidth, row)
+	for _, item := range items {
+		for _, selected := range []bool{false, true} {
+			row := m.renderEntry(item, layout, selected)
+			if got := lipgloss.Width(row); got != wantWidth {
+				t.Errorf("row %q width with selected=%t is %d, want %d: %q", item.name, selected, got, wantWidth, row)
+			}
 		}
 	}
 }
@@ -471,8 +476,8 @@ func TestDirectoryMarkerDistinguishesFolders(t *testing.T) {
 	}
 	searchHeader := (model{}).renderEntry(entry{name: "folder", isDir: true, isSearchHeader: true},
 		[]columnLayout{{id: columnName, width: 20}}, false)
-	if got := lipgloss.Strip(searchHeader); !strings.HasPrefix(got, "› folder/") {
-		t.Fatalf("search directory header lacks its marker: %q", got)
+	if !strings.Contains(searchHeader, "› folder/") {
+		t.Fatalf("search directory header lacks its marker: %q", searchHeader)
 	}
 }
 

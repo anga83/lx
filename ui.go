@@ -110,9 +110,10 @@ func runPluginHotkeyCmd(hotkey pluginHotkey, item entry, dir, input string) tea.
 }
 
 var (
-	mutedStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
-	symlinkStyle   = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#2188ff", Dark: "#79c0ff"})
-	directoryStyle = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{
+	mutedStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
+	symlinkStyle       = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#2188ff", Dark: "#79c0ff"})
+	symlinkTargetStyle = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#737373", Dark: "#8b949e"})
+	directoryStyle     = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{
 		Light: "#007d9c",
 		Dark:  "#58c4dc",
 	})
@@ -1361,7 +1362,8 @@ func renderSymlinkName(item entry, width int, selected bool) string {
 			name = renderFilenameWithMarkerStyle(item.name, item.isDir, nameWidth, false)
 		}
 		target := fit(targetSuffix, targetWidth)
-		return symlinkStyle.Render(name) + mutedStyle.Render(target)
+		targetPadding := strings.Repeat(" ", max(0, targetWidth-runewidth.StringWidth(target)))
+		return symlinkStyle.Render(name) + symlinkTargetStyle.Render(target) + targetPadding
 	}
 	if selected {
 		return symlinkStyle.Render(renderFilenameWithMarkerStyle(item.name, item.isDir, width, false))
