@@ -1320,9 +1320,9 @@ func (m model) renderEntry(item entry, layout []columnLayout, selected bool) str
 				name = renderFilenameWithMarkerStyle(item.name, item.isDir, nameWidth, false)
 			} else {
 				name = renderFilename(item.name, item.isDir, nameWidth)
-				if item.isSymlink {
-					name = symlinkStyle.Render(name)
-				}
+			}
+			if item.isSymlink {
+				name = symlinkStyle.Render(name)
 			}
 			// renderFilename already accounts for the directory marker and
 			// returns the requested visible width. Do not truncate its styled

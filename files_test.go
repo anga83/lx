@@ -215,10 +215,16 @@ func TestParentAndSymlinkReturnRowsLeaveMetadataColumnsBlank(t *testing.T) {
 func TestSymlinkNameUsesItsOwnStyle(t *testing.T) {
 	item := entry{name: "link", isSymlink: true}
 	layout := []columnLayout{{id: columnName, width: 10}}
-	got := (model{}).renderEntry(item, layout, false)
-	want := symlinkStyle.Render(renderFilename(item.name, false, 10))
-	if got != want {
-		t.Fatalf("symlink name = %q, want styled value %q", got, want)
+	for _, selected := range []bool{false, true} {
+		got := (model{}).renderEntry(item, layout, selected)
+		name := renderFilename(item.name, false, 10)
+		if selected {
+			name = renderFilenameWithMarkerStyle(item.name, false, 10, false)
+		}
+		want := symlinkStyle.Render(name)
+		if got != want {
+			t.Errorf("symlink name (selected=%t) = %q, want styled value %q", selected, got, want)
+		}
 	}
 }
 
