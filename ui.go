@@ -1316,13 +1316,12 @@ func (m model) renderEntry(item entry, layout []columnLayout, selected bool) str
 				name = directoryStyle.Bold(true).Render(fit(item.name+string(filepath.Separator), nameWidth))
 			} else if item.isReturn {
 				name = fit(item.name, nameWidth)
+			} else if item.isSymlink {
+				name = renderSymlinkName(item, nameWidth, selected)
 			} else if selected {
 				name = renderFilenameWithMarkerStyle(item.name, item.isDir, nameWidth, false)
 			} else {
 				name = renderFilename(item.name, item.isDir, nameWidth)
-			}
-			if item.isSymlink {
-				name = symlinkStyle.Render(name)
 			}
 			// renderFilename already accounts for the directory marker and
 			// returns the requested visible width. Do not truncate its styled
@@ -1339,6 +1338,35 @@ func (m model) renderEntry(item entry, layout []columnLayout, selected bool) str
 		}
 	}
 	return strings.Join(cells, columnGap(layout))
+}
+
+func renderSymlinkName(item entry, width int, selected bool) string {
+	if item.symlinkTarget == "" {
+		if selected {
+			return symlinkStyle.Render(renderFilenameWithMarkerStyle(item.name, item.isDir, width, false))
+		}
+		return symlinkStyle.Render(renderFilename(item.name, item.isDir, width))
+	}
+	if width < 1 {
+		return ""
+	}
+	// Keep a readable name while giving the target the remaining space.
+	targetSuffix := " -> " + item.symlinkTarget
+	nameWidth := min(runewidth.StringWidth(item.name)+1, max(1, width/2))
+	nameWidth = min(nameWidth, width)
+	targetWidth := width - nameWidth
+	if targetWidth > 0 {
+		name := renderFilename(item.name, item.isDir, nameWidth)
+		if selected {
+			name = renderFilenameWithMarkerStyle(item.name, item.isDir, nameWidth, false)
+		}
+		target := fit(targetSuffix, targetWidth)
+		return symlinkStyle.Render(name) + mutedStyle.Render(target)
+	}
+	if selected {
+		return symlinkStyle.Render(renderFilenameWithMarkerStyle(item.name, item.isDir, width, false))
+	}
+	return symlinkStyle.Render(renderFilename(item.name, item.isDir, width))
 }
 
 func (m model) columnValue(item entry, id columnID, width int) string {

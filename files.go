@@ -31,6 +31,7 @@ type entry struct {
 	isParent        bool
 	isReturn        bool
 	isSymlink       bool
+	symlinkTarget   string
 	isSearchHeader  bool
 	searchDepth     int
 	rights          string
@@ -148,6 +149,9 @@ func loadEntries(dir string, computeDirectorySizes bool, pluginColumns []pluginC
 		}
 
 		current.isSymlink = current.isSymlink || info.Mode()&os.ModeSymlink != 0
+		if current.isSymlink {
+			current.symlinkTarget, _ = os.Readlink(path)
+		}
 		current.modTime = info.ModTime()
 		current.creationTime, current.hasCreationTime = fileCreationTime(path)
 		current.isDir = info.IsDir()
