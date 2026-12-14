@@ -469,6 +469,11 @@ func TestDirectoryMarkerDistinguishesFolders(t *testing.T) {
 	if !strings.HasPrefix(selectedFolder, "›") || strings.Contains(selectedFolder, "\x1b") {
 		t.Fatalf("selected folder marker is not styled as part of the selected row: %q", selectedFolder)
 	}
+	searchHeader := (model{}).renderEntry(entry{name: "folder", isDir: true, isSearchHeader: true},
+		[]columnLayout{{id: columnName, width: 20}}, false)
+	if got := lipgloss.Strip(searchHeader); !strings.HasPrefix(got, "› folder/") {
+		t.Fatalf("search directory header lacks its marker: %q", got)
+	}
 }
 
 func TestViewKeepsColumnsWithinTerminalWidth(t *testing.T) {

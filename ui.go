@@ -1313,7 +1313,7 @@ func (m model) renderEntry(item entry, layout []columnLayout, selected bool) str
 			nameWidth := max(0, column.width-runewidth.StringWidth(indent))
 			var name string
 			if item.isSearchHeader {
-				name = directoryStyle.Bold(true).Render(fit(item.name+string(filepath.Separator), nameWidth))
+				name = directoryStyle.Bold(true).Render(fit("› "+item.name+string(filepath.Separator), nameWidth))
 			} else if item.isReturn {
 				name = fit(item.name, nameWidth)
 			} else if item.isSymlink {
