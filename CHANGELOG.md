@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Use a consistent forward slash in recursive search directory headings on Windows.
+
 ## [1.6.2] - 2026-12-14
 
 ### Added
