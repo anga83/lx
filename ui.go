@@ -1698,10 +1698,18 @@ func flashClearCmd(seq int) tea.Cmd {
 
 func openFileExec(path, goos string) *exec.Cmd {
 	switch goos {
+	case "windows":
+		if strings.EqualFold(filepath.Ext(path), ".exe") {
+			return exec.Command(path)
+		}
+		return exec.Command("cmd", "/c", "start", "", path)
+	case "linux":
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0 {
+			return exec.Command(path)
+		}
+		return exec.Command("xdg-open", path)
 	case "darwin":
 		return exec.Command("open", path)
-	case "windows":
-		return exec.Command("cmd", "/c", "start", "", path)
 	default:
 		return exec.Command("xdg-open", path)
 	}

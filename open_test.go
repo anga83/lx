@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -39,4 +41,36 @@ func TestOpenFileExecPreservesPathsForPlatformLauncher(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestOpenFileExecStartsExecutableFiles(t *testing.T) {
+	t.Run("Windows exe extension", func(t *testing.T) {
+		path := `C:\Program Files\Example\APP.EXE`
+		command := openFileExec(path, "windows")
+		if want := []string{path}; !reflect.DeepEqual(command.Args, want) {
+			t.Fatalf("command args = %q, want %q", command.Args, want)
+		}
+	})
+
+	t.Run("Linux executable permissions", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "tool")
+		if err := os.WriteFile(path, []byte("binary"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		command := openFileExec(path, "linux")
+		if want := []string{path}; !reflect.DeepEqual(command.Args, want) {
+			t.Fatalf("command args = %q, want %q", command.Args, want)
+		}
+	})
+
+	t.Run("Linux without executable permissions", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "document")
+		if err := os.WriteFile(path, []byte("text"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		command := openFileExec(path, "linux")
+		if want := []string{"xdg-open", path}; !reflect.DeepEqual(command.Args, want) {
+			t.Fatalf("command args = %q, want %q", command.Args, want)
+		}
+	})
 }
