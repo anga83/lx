@@ -476,7 +476,7 @@ func TestDirectoryMarkerDistinguishesFolders(t *testing.T) {
 	}
 	searchHeader := (model{}).renderEntry(entry{name: "folder", isDir: true, isSearchHeader: true},
 		[]columnLayout{{id: columnName, width: 20}}, false)
-	if !strings.Contains(searchHeader, "› folder/") {
+	if !strings.Contains(searchHeader, "› folder"+string(filepath.Separator)) {
 		t.Fatalf("search directory header lacks its marker: %q", searchHeader)
 	}
 }
