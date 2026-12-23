@@ -6,7 +6,7 @@
 
 ### Fixed
 
-- Use the platform's native directory separator in recursive search directory headings.
+- Use a consistent forward slash in recursive search directory headings across platforms.
 - Truncate long symbolic link targets with an ellipsis to keep file rows within their column width.
 
 ### Documentation
