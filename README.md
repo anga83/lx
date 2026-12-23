@@ -66,7 +66,11 @@ curl -LsSf https://raw.githubusercontent.com/anga83/lx/main/install.sh | LX_INST
 
 Windows is not covered by the script; download a matching
 `lx_<version>_windows_<arch>.zip` from the
-[releases page](https://github.com/anga83/lx/releases/latest) as shown below.
+[releases page](https://github.com/anga83/lx/releases/latest). Choose `amd64`
+for most 64-bit PCs or `arm64` for Windows on ARM. Extract `lx.exe` and move
+it to a folder such as `%LOCALAPPDATA%\Programs\lx`. Add that folder to your
+user `Path` in Windows Settings under **Environment Variables**, then open a
+new terminal and run `lx --version` to check the installation.
 
 ## Build and run
 

@@ -481,6 +481,20 @@ func TestDirectoryMarkerDistinguishesFolders(t *testing.T) {
 	}
 }
 
+func TestRenderSymlinkNameTruncatesLongTarget(t *testing.T) {
+	got := renderSymlinkName(entry{
+		name:          "link",
+		isSymlink:     true,
+		symlinkTarget: filepath.Join("very", "long", "target", "path", "file.txt"),
+	}, 24, false)
+	if width := runewidth.StringWidth(got); width > 24 {
+		t.Fatalf("rendered symlink width = %d, want at most 24: %q", width, got)
+	}
+	if !strings.Contains(got, "…") {
+		t.Fatalf("long symlink target is missing its truncation marker: %q", got)
+	}
+}
+
 func TestViewKeepsColumnsWithinTerminalWidth(t *testing.T) {
 	for _, width := range []int{40, 20, 8, 4} {
 		m := model{

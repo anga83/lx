@@ -5,6 +5,7 @@
 ### Fixed
 
 - Use the platform's native directory separator in recursive search directory headings.
+- Truncate long symbolic link targets with an ellipsis to keep file rows within their column width.
 
 ## [1.6.2] - 2026-12-14
 

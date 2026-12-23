@@ -1361,7 +1361,7 @@ func renderSymlinkName(item entry, width int, selected bool) string {
 		if selected {
 			name = renderFilenameWithMarkerStyle(item.name, item.isDir, nameWidth, false)
 		}
-		target := fit(targetSuffix, targetWidth)
+		target := fitWithEllipsis(targetSuffix, targetWidth)
 		targetPadding := strings.Repeat(" ", max(0, targetWidth-runewidth.StringWidth(target)))
 		return symlinkStyle.Render(name) + symlinkTargetStyle.Render(target) + targetPadding
 	}
@@ -1369,6 +1369,16 @@ func renderSymlinkName(item entry, width int, selected bool) string {
 		return symlinkStyle.Render(renderFilenameWithMarkerStyle(item.name, item.isDir, width, false))
 	}
 	return symlinkStyle.Render(renderFilename(item.name, item.isDir, width))
+}
+
+func fitWithEllipsis(text string, width int) string {
+	if width < 1 {
+		return ""
+	}
+	if runewidth.StringWidth(text) <= width {
+		return text
+	}
+	return runewidth.Truncate(text, width, "…")
 }
 
 func (m model) columnValue(item entry, id columnID, width int) string {
