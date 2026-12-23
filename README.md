@@ -17,8 +17,9 @@
 - Copies the selected entry's full path with `y`, or just its name with `Y`,
   to the clipboard (`pbcopy`, `wl-copy`, `xclip`, `xsel`, or `clip`; falls
   back to the OSC 52 escape sequence, which also works over SSH).
-- Displays symbolic links in light blue. Press `Tab` on a link to follow it;
-  the temporary `← return to symlink location` row returns and restores selection.
+- Displays symbolic links in light blue, with their targets beside their names.
+  Press `Tab` on a link to follow it; the temporary
+  `← return to symlink location` row returns and restores selection.
 - On macOS, press `Space` to preview the selected file or directory in Quick
   Look without leaving `lx`.
 - Filters the current directory live with `/`: plain text matches a
@@ -87,7 +88,7 @@ Windows, run the downloaded or built `lx.exe` the same way.
 | `--update-plug-ins` | Offer updates for installed plug-ins whose remote version is newer |
 | `--sort <mode>` | Initial sort: `name`, `modified`, `type`, or `size` (overrides `sort.by`) |
 | `--reverse` | Reverse the selected sort's default direction (overrides `sort.reverse`) |
-| `--columns <list>` | Comma-separated columns to show: `name`, `size`, `modified`, `creation`, `type`, `rights`, or `owner` (overrides `columns`; must include `name`) |
+| `--columns <list>` | Comma-separated built-in or plug-in column IDs to show (overrides `columns`; must include `name`) |
 | `-v`, `--version` | Print the version and exit |
 | `--help` | Show command-line help |
 

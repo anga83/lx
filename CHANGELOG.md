@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- Use a consistent forward slash in recursive search directory headings on Windows.
+- Use the platform's native directory separator in recursive search directory headings.
 
 ## [1.6.2] - 2026-12-14
 
