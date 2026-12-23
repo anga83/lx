@@ -2,10 +2,16 @@
 
 ## [Unreleased]
 
+## [1.6.3] - 2026-12-23
+
 ### Fixed
 
 - Use the platform's native directory separator in recursive search directory headings.
 - Truncate long symbolic link targets with an ellipsis to keep file rows within their column width.
+
+### Documentation
+
+- Explain Windows installation and `PATH` setup, symbolic link targets, and plug-in columns.
 
 ## [1.6.2] - 2026-12-14
 
