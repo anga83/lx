@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-27
+
 ### Fixed
 
 - Skip disabled plug-in columns when loading directories and searching, so
