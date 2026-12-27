@@ -75,11 +75,68 @@ func TestDirectorySizesStayCachedUntilRecount(t *testing.T) {
 
 	m.cursor = 1
 	press(enter)
+	m.cursor = 0
+	press(enter)
+	assertSize("child", 3)
+
+	m.cursor = 1
+	press(enter)
 	press(keyRunes('R'))
 	assertSize("nested", int64(len("longer-content")))
 	assertSize("empty", int64(len("new")))
 	press(back)
 	assertSize("child", int64(len("longer-content")+len("new")))
+}
+
+func TestInteractiveLoadsSkipDisabledPluginColumns(t *testing.T) {
+	root := t.TempDir()
+	child := filepath.Join(root, "child")
+	if err := os.Mkdir(child, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(child, "sample.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := defaultConfig()
+	config.plugins = []plugin{{columns: []pluginColumn{{
+		id: "sample", header: "SAMPLE", value: pluginValueCommand, command: "echo ran",
+	}}}}
+	m := newModelWithConfig(root, config)
+	send := func(msg tea.Msg) {
+		t.Helper()
+		updated, cmd := m.Update(msg)
+		for cmd != nil {
+			updated, cmd = updated.Update(cmd())
+		}
+		m = updated.(model)
+	}
+	assertPluginValue := func(name, want string) {
+		t.Helper()
+		for _, item := range m.visibleEntries() {
+			if item.name == name {
+				if got := item.pluginValues["sample"]; got != want {
+					t.Fatalf("%s plug-in value = %q, want %q", name, got, want)
+				}
+				return
+			}
+		}
+		t.Fatalf("%s missing from listing", name)
+	}
+
+	send(m.Init()())
+	assertPluginValue("child", "")
+	send(keyRunes('/'))
+	send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("sample")})
+	assertPluginValue("sample.txt", "")
+	send(tea.KeyMsg{Type: tea.KeyEscape})
+
+	send(keyRunes('v'))
+	send(keyRunes('8')) // Enable the first plug-in column.
+	assertPluginValue("child", "ran")
+	send(tea.KeyMsg{Type: tea.KeyEscape})
+	send(keyRunes('/'))
+	send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("sample")})
+	assertPluginValue("sample.txt", "ran")
 }
 
 func TestGoingUpSelectsTheDirectoryJustLeft(t *testing.T) {

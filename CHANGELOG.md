@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Skip disabled plug-in columns when loading directories and searching, so
+  expensive plug-ins do not slow navigation when their columns are turned off.
+
 ## [1.7.0] - 2026-12-27
 
 ### Added

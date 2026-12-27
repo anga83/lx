@@ -213,6 +213,16 @@ func (m model) pluginColumnByID(id columnID) *pluginColumn {
 	return nil
 }
 
+func (m model) selectedPluginColumns() []pluginColumn {
+	var columns []pluginColumn
+	for _, column := range m.pluginColumns {
+		if containsColumn(m.columns, column.id) {
+			columns = append(columns, column)
+		}
+	}
+	return columns
+}
+
 func (m model) pluginHotkeyByKey(key string) *pluginHotkey {
 	for i := range m.pluginHotkeys {
 		if m.pluginHotkeys[i].key == key {
@@ -259,7 +269,7 @@ func (m model) load() tea.Cmd {
 	dir := m.dir
 	useCreationTime := m.useCreationTime
 	computeDirectorySizes := !m.disableDirectorySizes && containsColumn(m.columns, columnSize)
-	options := fullEntryLoadOptions(computeDirectorySizes, m.pluginColumns)
+	options := fullEntryLoadOptions(computeDirectorySizes, m.selectedPluginColumns())
 	options.sizeCache = m.sizeCache
 	returnTargetDir := m.returnTargetDir
 	returnFromDir := m.returnFromDir
@@ -734,7 +744,7 @@ func (m *model) nextRecursiveSearch() tea.Cmd {
 	query := m.searchQuery
 	computeDirectorySizes := !m.disableDirectorySizes && containsColumn(m.columns, columnSize)
 	mode, reverse, useCreationTime := m.mode, m.reverse, m.useCreationTime
-	columns := append([]pluginColumn(nil), m.pluginColumns...)
+	columns := m.selectedPluginColumns()
 	hiddenName, sizeCache := m.hiddenName, m.sizeCache
 	return func() tea.Msg {
 		entries, children, err := scanSearchDirectory(dir, query, computeDirectorySizes, columns, hiddenName, sizeCache)
