@@ -269,7 +269,8 @@ func (m model) load() tea.Cmd {
 	dir := m.dir
 	useCreationTime := m.useCreationTime
 	computeDirectorySizes := !m.disableDirectorySizes && containsColumn(m.columns, columnSize)
-	options := fullEntryLoadOptions(computeDirectorySizes, m.selectedPluginColumns())
+	options := fullEntryLoadOptions(m.columns, m.mode, m.useCreationTime, m.selectedPluginColumns())
+	options.directorySizes = computeDirectorySizes
 	options.sizeCache = m.sizeCache
 	returnTargetDir := m.returnTargetDir
 	returnFromDir := m.returnFromDir
@@ -466,9 +467,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			default:
 				if key := columnDialogIndex(msg.String(), len(m.allColumns())); key >= 0 {
 					id := m.allColumns()[key]
+					hadColumn := containsColumn(m.columns, id)
 					hadSize := containsColumn(m.columns, columnSize)
 					hadPluginColumn := m.pluginColumnByID(id) != nil && containsColumn(m.columns, id)
 					m.toggleColumn(id)
+					if !hadColumn && (id == columnCreation || id == columnRights || id == columnOwner) {
+						return m, m.startLoad()
+					}
 					if id == columnSize && !hadSize && !m.disableDirectorySizes {
 						cmd := m.startLoad()
 						return m, cmd
@@ -624,12 +629,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setSort(sortByName)
 		case "d":
 			m.setSort(sortByModified)
+			if m.useCreationTime && !containsColumn(m.columns, columnCreation) {
+				return m, m.startLoad()
+			}
 		case "t":
 			m.setSort(sortByType)
 		case "s":
 			m.setSort(sortBySize)
 		case "c":
 			m.useCreationTime = true
+			if m.mode == sortByModified && !containsColumn(m.columns, columnCreation) {
+				return m, m.startLoad()
+			}
 			sortEntriesWithDateSource(m.entries, m.mode, m.reverse, m.useCreationTime)
 			m.cursor, m.offset = 0, 0
 		case "m":
@@ -745,9 +756,10 @@ func (m *model) nextRecursiveSearch() tea.Cmd {
 	computeDirectorySizes := !m.disableDirectorySizes && containsColumn(m.columns, columnSize)
 	mode, reverse, useCreationTime := m.mode, m.reverse, m.useCreationTime
 	columns := m.selectedPluginColumns()
+	options := fullEntryLoadOptions(m.columns, m.mode, m.useCreationTime, nil)
 	hiddenName, sizeCache := m.hiddenName, m.sizeCache
 	return func() tea.Msg {
-		entries, children, err := scanSearchDirectory(dir, query, computeDirectorySizes, columns, hiddenName, sizeCache)
+		entries, children, err := scanSearchDirectory(dir, query, computeDirectorySizes, columns, hiddenName, sizeCache, options)
 		sortEntriesWithDateSource(entries, mode, reverse, useCreationTime)
 		return recursiveSearchMsg{generation: generation, dir: dir, entries: entries, children: children, err: err}
 	}

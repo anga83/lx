@@ -73,10 +73,12 @@ func filterEntries(entries []entry, query string) []entry {
 // scanSearchDirectory loads one directory for a recursive search. It returns
 // matching entries and child directories separately so the UI can show each
 // directory's results as soon as that directory has been scanned.
-func scanSearchDirectory(dir, query string, computeDirectorySizes bool, pluginColumns []pluginColumn, hiddenName func(string) bool, sizeCache *directorySizeCache) ([]entry, []string, error) {
+func scanSearchDirectory(dir, query string, computeDirectorySizes bool, pluginColumns []pluginColumn, hiddenName func(string) bool, sizeCache *directorySizeCache, options entryLoadOptions) ([]entry, []string, error) {
 	// Avoid recursively measuring every subdirectory at every search depth.
 	// Only matching directory rows need a displayed size.
-	entries, err := loadEntries(dir, false, nil)
+	options.directorySizes = false
+	options.pluginColumns = nil
+	entries, err := readEntries(dir, options)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -111,14 +113,19 @@ func scanSearchDirectory(dir, query string, computeDirectorySizes bool, pluginCo
 }
 
 func loadEntries(dir string, computeDirectorySizes bool, pluginColumns []pluginColumn) ([]entry, error) {
-	return readEntries(dir, fullEntryLoadOptions(computeDirectorySizes, pluginColumns))
+	return readEntries(dir, entryLoadOptions{parent: true, stat: true, creation: true, rights: true, owner: true, directorySizes: computeDirectorySizes, pluginColumns: pluginColumns})
 }
 
-func fullEntryLoadOptions(computeDirectorySizes bool, pluginColumns []pluginColumn) entryLoadOptions {
-	return entryLoadOptions{
-		parent: true, stat: true, creation: true, rights: true, owner: true,
-		directorySizes: computeDirectorySizes, pluginColumns: pluginColumns,
+func fullEntryLoadOptions(columns []columnID, mode sortMode, useCreationTime bool, pluginColumns []pluginColumn) entryLoadOptions {
+	options := entryLoadOptions{parent: true, stat: true, pluginColumns: pluginColumns}
+	options.directorySizes = containsColumn(columns, columnSize)
+	options.rights = containsColumn(columns, columnRights)
+	options.owner = containsColumn(columns, columnOwner)
+	options.creation = containsColumn(columns, columnCreation)
+	if mode == sortByModified && useCreationTime {
+		options.creation = true
 	}
+	return options
 }
 
 type entryLoadOptions struct {
@@ -146,9 +153,15 @@ func readEntries(dir string, options entryLoadOptions) ([]entry, error) {
 			parentEntry := entry{name: "..", path: parent, isDir: true, isParent: true}
 			if info, infoErr := os.Stat(parent); infoErr == nil {
 				parentEntry.modTime = info.ModTime()
-				parentEntry.creationTime, parentEntry.hasCreationTime = fileCreationTime(parent)
-				parentEntry.rights = fileRights(parent, info.Mode())
-				parentEntry.owner = fileOwner(info)
+				if options.creation {
+					parentEntry.creationTime, parentEntry.hasCreationTime = fileCreationTime(parent)
+				}
+				if options.rights {
+					parentEntry.rights = fileRights(parent, info.Mode())
+				}
+				if options.owner {
+					parentEntry.owner = fileOwner(info)
+				}
 			} else {
 				parentEntry.err = infoErr.Error()
 			}

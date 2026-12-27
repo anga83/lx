@@ -139,6 +139,28 @@ func TestInteractiveLoadsSkipDisabledPluginColumns(t *testing.T) {
 	assertPluginValue("sample.txt", "ran")
 }
 
+func TestInteractiveLoadsOnlySelectedMetadata(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "file"), []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := defaultConfig()
+	config.columns = []columnID{columnName}
+	m := newModelWithConfig(root, config)
+	loaded := m.Init()().(loadedMsg)
+	item := loaded.entries[len(loaded.entries)-1]
+	if item.path == "" || item.rights != "" || item.owner != "" || item.hasCreationTime {
+		t.Fatalf("unexpected metadata for hidden columns: %+v", item)
+	}
+	config.columns = append(config.columns, columnRights, columnOwner)
+	m = newModelWithConfig(root, config)
+	loaded = m.Init()().(loadedMsg)
+	item = loaded.entries[len(loaded.entries)-1]
+	if item.rights == "" || item.owner == "" {
+		t.Fatalf("visible metadata missing: %+v", item)
+	}
+}
+
 func TestGoingUpSelectsTheDirectoryJustLeft(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "child")
