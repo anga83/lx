@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-27
+
 ### Added
 
 - Press Ctrl+T during a search to toggle subdirectories immediately. Set
@@ -11,6 +13,7 @@
 
 ### Changed
 
+- Run executable files directly when opening them.
 - Select the directory you just left when moving up with Backspace or `..`.
 - Cache recursive directory sizes for the session, including subdirectories.
   Press Shift+R to clear the cache and recount the current listing.
