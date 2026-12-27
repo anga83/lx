@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 )
 
@@ -43,18 +44,24 @@ func TestOpenFileExecPreservesPathsForPlatformLauncher(t *testing.T) {
 	}
 }
 
-func TestOpenFileExecStartsExecutableFiles(t *testing.T) {
-	t.Run("Windows exe extension", func(t *testing.T) {
-		path := `C:\Program Files\Example\APP.EXE`
-		command := openFileExec(path, "windows")
-		if want := []string{path}; !reflect.DeepEqual(command.Args, want) {
-			t.Fatalf("command args = %q, want %q", command.Args, want)
-		}
-	})
+func TestOpenFileExecStartsWindowsExecutable(t *testing.T) {
+	path := `C:\Program Files\Example\APP.EXE`
+	command := openFileExec(path, "windows")
+	if want := []string{path}; !reflect.DeepEqual(command.Args, want) {
+		t.Fatalf("command args = %q, want %q", command.Args, want)
+	}
+}
 
-	t.Run("Linux executable permissions", func(t *testing.T) {
+func TestOpenFileExecUsesLinuxExecutablePermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a filesystem with Unix executable permissions")
+	}
+	t.Run("executable", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "tool")
-		if err := os.WriteFile(path, []byte("binary"), 0755); err != nil {
+		if err := os.WriteFile(path, []byte("binary"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, 0700); err != nil {
 			t.Fatal(err)
 		}
 		command := openFileExec(path, "linux")
@@ -63,7 +70,7 @@ func TestOpenFileExecStartsExecutableFiles(t *testing.T) {
 		}
 	})
 
-	t.Run("Linux without executable permissions", func(t *testing.T) {
+	t.Run("non-executable", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "document")
 		if err := os.WriteFile(path, []byte("text"), 0644); err != nil {
 			t.Fatal(err)

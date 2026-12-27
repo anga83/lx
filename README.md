@@ -319,3 +319,10 @@ the totals for every subdirectory it scans. Moving between directories reuses
 those totals during the current session. After files change on disk, press
 `Shift+R` outside search to clear the session cache and recount the current
 listing. Other directories are measured again when needed.
+
+## Release checks
+
+GitHub Actions runs the Go tests and checks the executable from Command Prompt
+and PowerShell on Windows. The Release workflow runs these same checks on the
+tagged commit before publishing downloads. The Windows workflow also runs
+automatically on branch pushes and pull requests.
