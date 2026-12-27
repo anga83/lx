@@ -22,6 +22,8 @@ type model struct {
 	filteredEntries       []entry
 	searchQuery           string
 	searchActive          bool
+	searchCurrentDirOnly  bool
+	searchDefaultLocal    bool
 	searching             bool
 	searchGeneration      uint64
 	searchErrors          int
@@ -41,6 +43,7 @@ type model struct {
 	quickLook             quickLookMode
 	columnsDialog         bool
 	loading               bool
+	loadGeneration        uint64
 	showHelp              bool
 	useCreationTime       bool
 	openPrompt            bool
@@ -68,6 +71,7 @@ type model struct {
 }
 
 type loadedMsg struct {
+	generation        uint64
 	dir               string
 	entries           []entry
 	returnTargetDir   string
@@ -150,6 +154,7 @@ func newModelWithConfig(dir string, config appConfig) model {
 		useCreationTime: config.useCreationTime, columns: append([]columnID(nil), config.columns...),
 		status: append([]string{}, config.status...), showSummary: config.showSummary,
 		disableDirectorySizes: config.disableDirectorySizes,
+		searchDefaultLocal:    config.searchCurrentDirOnly,
 		quickLook:             config.quickLook,
 		ignoredEntries:        ignoredEntrySet(config.ignoredEntries),
 		dateFormat:            dateFormat,
@@ -237,6 +242,16 @@ func (m model) Init() tea.Cmd {
 	return m.load()
 }
 
+func (m *model) startLoad() tea.Cmd {
+	m.loadGeneration++
+	m.loading = true
+	m.err = ""
+	if m.searchActive {
+		m.resetSearchScan()
+	}
+	return m.load()
+}
+
 func (m model) load() tea.Cmd {
 	dir := m.dir
 	useCreationTime := m.useCreationTime
@@ -255,7 +270,7 @@ func (m model) load() tea.Cmd {
 			sortEntriesWithDateSource(entries, m.mode, m.reverse, useCreationTime)
 		}
 		return loadedMsg{
-			dir: dir, entries: entries,
+			generation: m.loadGeneration, dir: dir, entries: entries,
 			returnTargetDir: returnTargetDir, returnFromDir: returnFromDir,
 			returnSymlinkPath: returnSymlinkPath, err: err,
 		}
@@ -265,7 +280,7 @@ func (m model) load() tea.Cmd {
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case loadedMsg:
-		if msg.dir != m.dir || msg.returnTargetDir != m.returnTargetDir ||
+		if msg.generation != m.loadGeneration || msg.dir != m.dir || msg.returnTargetDir != m.returnTargetDir ||
 			msg.returnFromDir != m.returnFromDir || msg.returnSymlinkPath != m.returnSymlinkPath {
 			return m, nil
 		}
@@ -293,7 +308,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.keepCursorVisible()
 		}
 		if m.searchActive && m.searchQuery != "" {
-			return m, m.beginRecursiveSearch()
+			cmd := m.refreshSearch()
+			return m, cmd
 		}
 		return m, nil
 	case recursiveSearchMsg:
@@ -344,9 +360,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.flashSeq++
 		clear := flashClearCmd(m.flashSeq)
 		if msg.err == nil && msg.reload {
-			m.loading = true
-			m.err = ""
-			return m, tea.Batch(m.load(), clear)
+			cmd := m.startLoad()
+			return m, tea.Batch(cmd, clear)
 		}
 		return m, clear
 	case clipboardResultMsg:
@@ -375,6 +390,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		m.keepCursorVisible()
 	case tea.KeyMsg:
+		if msg.Type == tea.KeyCtrlC {
+			return m, tea.Quit
+		}
 		// The startup warning (plug-in hotkey conflicts) disappears as soon
 		// as the user interacts.
 		m.warning = ""
@@ -443,16 +461,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					hadPluginColumn := m.pluginColumnByID(id) != nil && containsColumn(m.columns, id)
 					m.toggleColumn(id)
 					if id == columnSize && !hadSize && !m.disableDirectorySizes {
-						m.loading = true
-						m.err = ""
-						return m, m.load()
+						cmd := m.startLoad()
+						return m, cmd
 					}
 					// Newly shown plug-in columns need their values, which
 					// are computed during the directory load.
 					if m.pluginColumnByID(id) != nil && !hadPluginColumn {
-						m.loading = true
-						m.err = ""
-						return m, m.load()
+						cmd := m.startLoad()
+						return m, cmd
 					}
 				}
 				return m, nil
@@ -461,16 +477,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.searchActive {
 			switch msg.String() {
 			case "esc", "escape":
-				m.searchGeneration++
-				m.searching = false
-				m.searchQueue = nil
-				m.searchGroups = nil
-				m.searchQueued = nil
-				m.searchActive = false
-				m.searchQuery = ""
-				m.filteredEntries = nil
+				m.closeSearch()
 				m.cursor, m.offset = 0, 0
 				return m, nil
+			case "ctrl+t":
+				m.searchCurrentDirOnly = !m.searchCurrentDirOnly
+				cmd := m.refreshSearch()
+				return m, cmd
 			case "backspace":
 				query := []rune(m.searchQuery)
 				if len(query) > 0 {
@@ -478,27 +491,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.searchQuery = string(query)
 				if m.searchQuery == "" {
-					m.searchGeneration++
-					m.searching = false
-					m.searchQueue = nil
-					m.searchGroups = nil
-					m.searchQueued = nil
-					m.searchActive = false
-					m.filteredEntries = nil
-				} else {
-					m.setSearchQuery(m.searchQuery)
-					return m, m.beginRecursiveSearch()
+					m.closeSearch()
+					m.cursor, m.offset = 0, 0
+					return m, nil
 				}
-				m.cursor, m.offset = 0, 0
-				return m, nil
+				cmd := m.refreshSearch()
+				return m, cmd
 			}
 			if msg.Type == tea.KeyRunes && len(msg.Runes) > 0 {
-				m.setSearchQuery(m.searchQuery + string(msg.Runes))
-				return m, m.beginRecursiveSearch()
+				cmd := m.setSearchQuery(m.searchQuery + string(msg.Runes))
+				return m, cmd
 			}
 			if msg.String() == " " {
-				m.setSearchQuery(m.searchQuery + " ")
-				return m, m.beginRecursiveSearch()
+				cmd := m.setSearchQuery(m.searchQuery + " ")
+				return m, cmd
 			}
 		}
 		if hotkey := m.pluginHotkeyByKey(msg.String()); hotkey != nil {
@@ -530,7 +536,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, runPluginHotkeyCmd(*hotkey, selected, m.dir, "")
 		}
 		switch msg.String() {
-		case "ctrl+c", "q":
+		case "q":
 			return m, tea.Quit
 		case "up", "k":
 			if m.cursor > 0 {
@@ -543,14 +549,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.keepCursorVisible()
 		case "enter":
+			if m.loading || m.err != "" {
+				return m, nil
+			}
 			entries := m.visibleEntries()
 			if m.cursor < len(entries) && (entries[m.cursor].isDir || entries[m.cursor].isReturn) {
 				selected := entries[m.cursor]
-				m.searchGeneration++
-				m.searching = false
-				m.searchQueue = nil
-				m.searchGroups = nil
-				m.searchQueued = nil
+				m.closeSearch()
 				if selected.isReturn {
 					m.selectAfterLoad = m.returnSymlinkPath
 				} else {
@@ -558,12 +563,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.clearSymlinkReturn()
 				m.dir = selected.path
-				m.loading = true
-				m.err = ""
-				m.searchActive = false
-				m.searchQuery = ""
-				m.filteredEntries = nil
-				return m, m.load()
+				cmd := m.startLoad()
+				return m, cmd
 			}
 			if m.cursor < len(entries) && !entries[m.cursor].isDir {
 				m.openPrompt = true
@@ -576,9 +577,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.clearSymlinkReturn()
 				m.selectAfterLoad = ""
 				m.dir = parent
-				m.loading = true
-				m.err = ""
-				return m, m.load()
+				cmd := m.startLoad()
+				return m, cmd
 			}
 		case "tab":
 			entries := m.visibleEntries()
@@ -595,12 +595,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.returnSymlinkPath = entries[m.cursor].path
 			m.selectAfterLoad = ""
 			m.dir = targetDir
-			m.loading = true
-			m.err = ""
-			m.searchActive = false
-			m.searchQuery = ""
-			m.filteredEntries = nil
-			return m, m.load()
+			m.closeSearch()
+			cmd := m.startLoad()
+			return m, cmd
 		case " ":
 			entries := m.visibleEntries()
 			if supportsQuickLook(runtime.GOOS) && m.quickLook != quickLookNone && !m.loading && m.err == "" &&
@@ -608,14 +605,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, quickLookCmd(entries[m.cursor].path, m.quickLook)
 			}
 		case "/":
-			m.searchGeneration++
-			m.searching = false
-			m.searchQueue = nil
-			m.searchGroups = nil
-			m.searchQueued = nil
 			m.searchActive = true
-			m.searchQuery = ""
-			m.filteredEntries = nil
+			m.searchCurrentDirOnly = m.searchDefaultLocal
 			m.cursor, m.offset = 0, 0
 		case "n":
 			m.setSort(sortByName)
@@ -639,9 +630,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cursor = 0
 			m.offset = 0
 		case "ctrl+r":
-			m.loading = true
-			m.err = ""
-			return m, m.load()
+			cmd := m.startLoad()
+			return m, cmd
 		case "?":
 			m.showHelp = !m.showHelp
 		case "v":
@@ -665,38 +655,54 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m *model) setSearchQuery(query string) {
+func (m *model) setSearchQuery(query string) tea.Cmd {
 	m.searchQuery = query
-	m.filteredEntries = m.applyIgnoreFilter(filterEntries(m.entries, query))
-	m.cursor, m.offset = 0, 0
+	return m.refreshSearch()
 }
 
-func (m *model) beginRecursiveSearch() tea.Cmd {
+func (m *model) resetSearchScan() {
 	m.searchGeneration++
 	m.searching = false
 	m.searchErrors = 0
 	m.searchQueue = nil
+	m.searchQueued = nil
+	m.searchGroups = nil
+}
+
+func (m *model) closeSearch() {
+	m.resetSearchScan()
+	m.searchActive = false
+	m.searchQuery = ""
+	m.filteredEntries = nil
+}
+
+func (m *model) refreshSearch() tea.Cmd {
+	m.resetSearchScan()
+	m.cursor, m.offset = 0, 0
+	m.filteredEntries = nil
+	if m.searchQuery == "" || m.loading {
+		return nil
+	}
+	matches := filterEntries(m.entries, m.searchQuery)
+	for _, item := range matches {
+		if !item.isParent && !item.isReturn && !m.ignoredEntries[item.name] {
+			m.filteredEntries = append(m.filteredEntries, item)
+		}
+	}
+	if m.searchCurrentDirOnly {
+		return nil
+	}
+
 	m.searchQueued = make(map[string]bool)
 	m.searchGroups = make(map[string][]entry)
-	root := filepath.Clean(m.dir)
-	rootMatches := make([]entry, 0)
+	m.searchGroups[filepath.Clean(m.dir)] = m.filteredEntries
 	for _, item := range m.entries {
-		if item.isParent || item.isReturn || m.ignoredEntries[item.name] {
-			continue
-		}
-		if len(filterEntries([]entry{item}, m.searchQuery)) > 0 {
-			item.searchDepth = 0
-			rootMatches = append(rootMatches, item)
-		}
-		if item.isDir && !item.isSymlink && !m.ignoredEntries[item.name] {
+		if item.isDir && !item.isParent && !item.isReturn && !item.isSymlink && !m.ignoredEntries[item.name] {
 			path := filepath.Clean(item.path)
 			m.searchQueue = append(m.searchQueue, path)
 			m.searchQueued[path] = true
 		}
 	}
-	m.searchGroups[root] = rootMatches
-	m.filteredEntries = m.flattenSearchRows()
-	m.cursor, m.offset = 0, 0
 	m.searching = len(m.searchQueue) > 0
 	return m.nextRecursiveSearch()
 }
@@ -951,18 +957,28 @@ func (m model) View() string {
 	lines = append(lines, "")
 	status := m.footer(width)
 	if m.searchActive {
-		if m.searchQuery == "" {
-			status = "Search: type to filter · Backspace or Esc to cancel"
-		} else if m.searching {
-			status = "Search: " + m.searchQuery + " · scanning… · ↑/↓ navigate · Esc cancel"
-		} else if m.searchErrors > 0 {
-			status = fmt.Sprintf("Search: %s · complete, %d folders skipped · ↑/↓ navigate · Backspace edit · Esc clear", m.searchQuery, m.searchErrors)
-		} else {
-			status = "Search: " + m.searchQuery + " · complete · ↑/↓ navigate · Backspace edit · Esc clear"
+		scope := "recursive"
+		if m.searchCurrentDirOnly {
+			scope = "current directory"
+		}
+		status = "Search (" + scope + ") · Ctrl+T scope · "
+		switch {
+		case m.searchQuery == "":
+			status += "type to filter · Esc cancel"
+		case m.searching:
+			status += m.searchQuery + " · scanning… · Esc clear"
+		case m.searchErrors > 0:
+			status += fmt.Sprintf("%s · %d folders skipped · Esc clear", m.searchQuery, m.searchErrors)
+		default:
+			status += m.searchQuery + " · ↑/↓ navigate · Esc clear"
 		}
 	}
 	if entries := m.visibleEntries(); m.cursor < len(entries) && entries[m.cursor].err != "" {
-		status = "Error: " + entries[m.cursor].err
+		if m.searchActive {
+			status += " · Error: " + entries[m.cursor].err
+		} else {
+			status = "Error: " + entries[m.cursor].err
+		}
 	}
 	if m.warning != "" {
 		status = "Warning: " + fit(m.warning, max(0, width-9))
@@ -1033,6 +1049,7 @@ func (m model) helpSections() []helpSection {
 		}},
 		{label: "Search", pairs: []helpPair{
 			{"/", "filter"},
+			{"Ctrl+T", "toggle scope"},
 			{"↑/↓", "navigate"},
 			{"Backspace", "edit"},
 			{"Esc", "clear"},
@@ -1082,9 +1099,9 @@ func (m model) helpLines(width int) []string {
 		return []string{
 			fit("Help · lx v"+version, width),
 			fit("Move ↑/↓ or j/k · Select click · Open Enter · Parent Backspace · Follow symlink Tab", width),
-			fit("Search / type · Backspace edit · Esc clear · arrows navigate", width),
+			fit("Search / · Ctrl+T scope · Esc clear", width),
 			fit("Sort n name · d date · t type · s size · c creation · m modified · r reverse", width),
-			fit("Columns v · Reload Ctrl+R · Summary u · Copy y path · Y name", width),
+			fit("Columns v · Reload Ctrl+R · Summary u · Copy y name · Y path", width),
 			fit("Close ?/Esc · Quit q", width),
 		}
 	}
@@ -1177,6 +1194,9 @@ func (m model) columnLayout(width int) []columnLayout {
 		count++
 	}
 	columns = columns[:count]
+	if !containsColumn(columns, columnName) {
+		columns = append(slices.Clone(columns[:count-1]), columnName)
+	}
 
 	widths := make([]int, len(columns))
 	totalMinimum := 0
@@ -1531,10 +1551,12 @@ func renderFilenameWithMarkerStyle(name string, isDir bool, width int, colorDire
 }
 
 func renderName(name, suffix string, width int) string {
-	if runewidth.StringWidth(name)+runewidth.StringWidth(suffix) <= width {
-		return padRight(name+suffix, width)
+	nameWidth := filenameWidth(name)
+	suffixWidth := len(suffix) // The directory suffix is empty or '/'.
+	if nameWidth+suffixWidth <= width {
+		return name + suffix + strings.Repeat(" ", width-nameWidth-suffixWidth)
 	}
-	available := width - runewidth.StringWidth(suffix)
+	available := width - suffixWidth
 	if available < 1 {
 		return fit(name+suffix, width)
 	}
@@ -1546,6 +1568,15 @@ func renderName(name, suffix string, width int) string {
 		return padRight(prefix+extension+suffix, width)
 	}
 	return prefix + mutedStyle.Render("...") + extension + suffix + strings.Repeat(" ", max(0, width-runewidth.StringWidth(prefix)-3-runewidth.StringWidth(extension)-runewidth.StringWidth(suffix)))
+}
+
+func filenameWidth(name string) int {
+	for i := 0; i < len(name); i++ {
+		if name[i] < ' ' || name[i] > '~' {
+			return runewidth.StringWidth(name)
+		}
+	}
+	return len(name)
 }
 
 func (m model) sortLabel() string {

@@ -90,6 +90,7 @@ func TestSearchHidesIgnoredNames(t *testing.T) {
 	}
 	m := newIgnoredModel(entries, []string{".DS_Store"})
 	m.searchActive = true
+	m.loading = false
 	m.setSearchQuery("ds_store")
 
 	if got := names(m.filteredEntries); len(got) != 1 || got[0] != ".DS_Store.backup" {

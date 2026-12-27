@@ -93,3 +93,38 @@ func TestRunPrintModeReportsUnreadableDirectory(t *testing.T) {
 		t.Fatal("expected an error for a missing directory")
 	}
 }
+
+func TestRunPrintModeOnlyRunsVisiblePluginColumns(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	if err := os.Mkdir("sub", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join("sub", "sample.txt"), []byte("sample contents"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := defaultConfig()
+	config.columns = []columnID{columnName}
+	config.plugins = []plugin{{columns: []pluginColumn{{
+		id: "sample", header: "SAMPLE", value: pluginValueCommand,
+		command: `cat "{path}" && touch marker`,
+		platformCommands: map[string]string{
+			"windows": `type "{path}" && echo ran > marker`,
+		},
+	}}}}
+	var out bytes.Buffer
+	if err := runPrintMode("sub", config, &out); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join("sub", "marker")); !os.IsNotExist(err) {
+		t.Fatalf("hidden plug-in wrote a marker or stat failed: %v", err)
+	}
+	config.columns = append(config.columns, "sample")
+	out.Reset()
+	if err := runPrintMode("sub", config, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "sample contents") {
+		t.Errorf("visible plug-in could not read the file through {path}: %q", out.String())
+	}
+}

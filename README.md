@@ -108,6 +108,7 @@ Windows, run the downloaded or built `lx.exe` the same way.
 | `Space` | Preview the selected file or directory in Quick Look (macOS; not while searching) |
 | `Backspace` | Go to the parent directory; while searching, delete the last query character and exit search when empty |
 | `/` | Start a live search in the current directory |
+| `Ctrl+T` | Toggle between the current directory and all subdirectories during a search |
 | `Esc` | Clear and exit search; otherwise close help |
 | `n` / `d` / `t` / `s` | Sort by name / displayed date / type / size |
 | `c` / `m` | Use creation / modification dates |
@@ -121,7 +122,9 @@ Windows, run the downloaded or built `lx.exe` the same way.
 During search, printable keys are added to the query instead of triggering
 their usual shortcuts. Search does not require confirmation: results update as
 you type, and `Enter` can be used immediately. Opening a directory ends the
-search. Clicking a row selects it.
+search. Searches include subdirectories by default. `Ctrl+T` immediately
+applies the other scope to the current query. Each new search starts with the
+configured scope. Clicking a row selects it.
 
 Creation dates are shown when the operating system and filesystem provide
 them; otherwise the date cell displays `—`. Unreadable entries are marked and
@@ -157,6 +160,11 @@ columns:
 # Set false to disable recursive directory sizes even when Size is shown.
 # Defaults to true; when omitted or true, sizes are loaded only if Size is selected.
 directory-size: true
+
+# Set false to start each search in the current directory only.
+# Ctrl+T temporarily switches scope while searching.
+search:
+  recursive: true
 
 # Hide files or directories from the list view by exact name only.
 # No wildcards and no paths, just full file or directory names with their

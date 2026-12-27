@@ -42,6 +42,7 @@ type appConfig struct {
 	status                []string
 	showSummary           bool
 	disableDirectorySizes bool
+	searchCurrentDirOnly  bool
 	quickLook             quickLookMode
 	ignoredEntries        []string
 	dateFormat            string
@@ -63,6 +64,9 @@ type configFile struct {
 	Summary struct {
 		Enabled *bool `yaml:"enabled"`
 	} `yaml:"summary"`
+	Search struct {
+		Recursive *bool `yaml:"recursive"`
+	} `yaml:"search"`
 	IgnoredEntries []string `yaml:"ignored_entries"`
 	DateFormat     *string  `yaml:"date-format"`
 	RelativeFormat *bool    `yaml:"relative-format"`
@@ -199,6 +203,9 @@ func loadConfigFile(path string, plugins ...plugin) (appConfig, error) {
 	}
 	if raw.DirectorySize != nil {
 		config.disableDirectorySizes = !*raw.DirectorySize
+	}
+	if raw.Search.Recursive != nil {
+		config.searchCurrentDirOnly = !*raw.Search.Recursive
 	}
 	// An empty ignored_entries list is ignored, so only non-empty lists are stored.
 	for _, value := range raw.IgnoredEntries {

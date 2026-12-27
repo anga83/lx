@@ -6,8 +6,40 @@ import (
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mattn/go-runewidth"
 )
+
+func TestColumnLayoutKeepsNameAtNarrowWidths(t *testing.T) {
+	m := model{columns: []columnID{columnSize, columnModified, columnRights, columnName}}
+	layout := m.columnLayout(25)
+	if len(layout) != 3 || layout[2].id != columnName {
+		t.Fatalf("narrow layout omitted the Name column: %v", layout)
+	}
+}
+
+func TestReloadIgnoresOldResultsAndBlocksOpeningOldSelection(t *testing.T) {
+	m := newModel(t.TempDir(), sortByName, false)
+	m.entries = []entry{{name: "old.txt"}}
+	m.loading = false
+	reload := tea.KeyMsg{Type: tea.KeyCtrlR}
+	first, firstCmd := m.Update(reload)
+	second, secondCmd := first.(model).Update(reload)
+	m = second.(model)
+
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd != nil || updated.(model).openPrompt {
+		t.Fatal("Enter selected an entry while loading")
+	}
+	updated, _ = m.Update(firstCmd())
+	if !updated.(model).loading {
+		t.Fatal("an earlier reload completed the current reload")
+	}
+	updated, _ = updated.(model).Update(secondCmd())
+	if updated.(model).loading {
+		t.Fatal("the current reload did not complete")
+	}
+}
 
 var ansiSequence = regexp.MustCompile("\x1b\\[[0-9;]*m")
 

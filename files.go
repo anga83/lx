@@ -113,6 +113,19 @@ func scanSearchDirectory(dir, query string, computeDirectorySizes bool, pluginCo
 }
 
 func loadEntries(dir string, computeDirectorySizes bool, pluginColumns []pluginColumn) ([]entry, error) {
+	return readEntries(dir, entryLoadOptions{
+		parent: true, stat: true, creation: true, rights: true, owner: true,
+		directorySizes: computeDirectorySizes, pluginColumns: pluginColumns,
+	})
+}
+
+type entryLoadOptions struct {
+	parent, stat, creation, rights, owner, directorySizes bool
+	pluginColumns                                         []pluginColumn
+	ignored                                               map[string]bool
+}
+
+func readEntries(dir string, options entryLoadOptions) ([]entry, error) {
 	items, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -120,42 +133,52 @@ func loadEntries(dir string, computeDirectorySizes bool, pluginColumns []pluginC
 
 	entries := make([]entry, 0, len(items)+1)
 	var git *gitInfo
-	if pluginNeedsGitStatus(pluginColumns) {
+	if pluginNeedsGitStatus(options.pluginColumns) {
 		git = newGitInfo(dir)
 	}
-	absoluteDir, absErr := filepath.Abs(dir)
-	parent := filepath.Dir(absoluteDir)
-	if absErr == nil && parent != absoluteDir {
-		parentEntry := entry{name: "..", path: parent, isDir: true, isParent: true}
-		if info, infoErr := os.Stat(parent); infoErr == nil {
-			parentEntry.modTime = info.ModTime()
-			parentEntry.creationTime, parentEntry.hasCreationTime = fileCreationTime(parent)
-			parentEntry.rights = fileRights(parent, info.Mode())
-			parentEntry.owner = fileOwner(info)
-		} else {
-			parentEntry.err = infoErr.Error()
+	if options.parent {
+		absoluteDir, absErr := filepath.Abs(dir)
+		parent := filepath.Dir(absoluteDir)
+		if absErr == nil && parent != absoluteDir {
+			parentEntry := entry{name: "..", path: parent, isDir: true, isParent: true}
+			if info, infoErr := os.Stat(parent); infoErr == nil {
+				parentEntry.modTime = info.ModTime()
+				parentEntry.creationTime, parentEntry.hasCreationTime = fileCreationTime(parent)
+				parentEntry.rights = fileRights(parent, info.Mode())
+				parentEntry.owner = fileOwner(info)
+			} else {
+				parentEntry.err = infoErr.Error()
+			}
+			entries = append(entries, parentEntry)
 		}
-		entries = append(entries, parentEntry)
 	}
 
 	for _, item := range items {
-		path := filepath.Join(dir, item.Name())
-		info, infoErr := item.Info()
-		current := entry{name: item.Name(), path: path, isSymlink: item.Type()&os.ModeSymlink != 0}
-		if infoErr != nil {
-			current.err = infoErr.Error()
+		name := item.Name()
+		if options.ignored[name] {
+			continue
+		}
+		current := entry{name: name, isDir: item.IsDir(), isSymlink: item.Type()&os.ModeSymlink != 0}
+		if !options.stat && !current.isSymlink {
 			entries = append(entries, current)
 			continue
 		}
-
-		current.isSymlink = current.isSymlink || info.Mode()&os.ModeSymlink != 0
+		path := filepath.Join(dir, name)
+		current.path = path
+		var info os.FileInfo
+		if options.stat {
+			var infoErr error
+			info, infoErr = item.Info()
+			if infoErr != nil {
+				current.err = infoErr.Error()
+				entries = append(entries, current)
+				continue
+			}
+			current.isDir = info.IsDir()
+			current.isSymlink = info.Mode()&os.ModeSymlink != 0
+		}
 		if current.isSymlink {
 			current.symlinkTarget, _ = os.Readlink(path)
-		}
-		current.modTime = info.ModTime()
-		current.creationTime, current.hasCreationTime = fileCreationTime(path)
-		current.isDir = info.IsDir()
-		if current.isSymlink {
 			targetInfo, targetErr := os.Stat(path)
 			if targetErr != nil {
 				current.err = targetErr.Error()
@@ -163,22 +186,37 @@ func loadEntries(dir string, computeDirectorySizes bool, pluginColumns []pluginC
 				current.isDir = targetInfo.IsDir()
 			}
 		}
-		current.rights = fileRights(path, info.Mode())
-		current.owner = fileOwner(info)
+		if !options.stat {
+			entries = append(entries, current)
+			continue
+		}
+		current.modTime = info.ModTime()
+		if options.creation {
+			current.creationTime, current.hasCreationTime = fileCreationTime(path)
+		}
+		if options.rights {
+			current.rights = fileRights(path, info.Mode())
+		}
+		if options.owner {
+			current.owner = fileOwner(info)
+		}
 		if current.isSymlink {
 			current.size = info.Size()
-		} else if current.isDir && computeDirectorySizes {
+		} else if current.isDir && options.directorySizes {
+			var infoErr error
 			current.size, infoErr = directorySize(path)
+			if infoErr != nil {
+				current.err = infoErr.Error()
+			}
 		} else if !current.isDir {
 			current.size = info.Size()
-		}
-		if infoErr != nil {
-			current.err = infoErr.Error()
 		}
 		entries = append(entries, current)
 	}
 
-	applyPluginValues(entries, pluginColumns, git, dir)
+	if len(options.pluginColumns) > 0 {
+		applyPluginValues(entries, options.pluginColumns, git, dir)
+	}
 
 	return entries, nil
 }

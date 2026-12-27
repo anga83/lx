@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -644,7 +645,7 @@ func TestRecursiveSearchStreamsHierarchicalResultsAndOpensDirectory(t *testing.T
 		t.Fatal(err)
 	}
 	m := model{dir: root, entries: entries, searchQuery: "target", searchActive: true, mode: sortByName}
-	cmd := m.beginRecursiveSearch()
+	cmd := m.refreshSearch()
 	if len(m.filteredEntries) != 1 || m.filteredEntries[0].name != "root-target.txt" {
 		t.Fatalf("initial results = %#v, want the level-0 result before scanning subdirectories", m.filteredEntries)
 	}
@@ -695,6 +696,83 @@ func TestRecursiveSearchStreamsHierarchicalResultsAndOpensDirectory(t *testing.T
 	opened := updated.(model)
 	if cmd == nil || opened.dir != filepath.Join(root, "Alpha") || opened.searchActive || opened.searchQuery != "" {
 		t.Fatalf("Enter on directory heading: dir=%q active=%t query=%q cmd=%v", opened.dir, opened.searchActive, opened.searchQuery, cmd != nil)
+	}
+}
+
+func TestSearchScopeToggleAppliesImmediatelyAndResets(t *testing.T) {
+	for _, recursive := range []bool{true, false} {
+		t.Run(fmt.Sprintf("recursive=%t", recursive), func(t *testing.T) {
+			root := t.TempDir()
+			configPath := filepath.Join(t.TempDir(), "config.yml")
+			if err := os.WriteFile(configPath, fmt.Appendf(nil, "search:\n  recursive: %t\n", recursive), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			config, err := loadConfigFile(configPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			child := filepath.Join(root, "subdirectory")
+			if err := os.Mkdir(child, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range []string{filepath.Join(root, "root-match"), filepath.Join(child, "child-match")} {
+				if err := os.WriteFile(path, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			m := newModelWithConfig(root, config)
+			initial, _ := m.Update(m.Init()())
+			m = initial.(model)
+			send := func(key tea.KeyMsg) tea.Cmd {
+				updated, cmd := m.Update(key)
+				m = updated.(model)
+				return cmd
+			}
+			toggle := tea.KeyMsg{Type: tea.KeyCtrlT}
+			assertRootOnly := func() {
+				t.Helper()
+				if m.searchQuery != "match" || len(m.visibleEntries()) != 1 || m.visibleEntries()[0].name != "root-match" {
+					t.Fatalf("scope change lost the query or root result: %q, %v", m.searchQuery, names(m.visibleEntries()))
+				}
+			}
+			send(keyRunes('/'))
+			pending := send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("match")})
+			assertRootOnly()
+			if (pending != nil) != recursive {
+				t.Fatal("configured default did not determine whether to scan")
+			}
+			if recursive {
+				message := pending()
+				if cmd := send(toggle); cmd != nil || m.searching {
+					t.Fatal("current-directory scope scheduled recursive work")
+				}
+				updated, cmd := m.Update(message)
+				m = updated.(model)
+				assertRootOnly()
+				if cmd != nil || !m.searchCurrentDirOnly {
+					t.Fatal("stale recursive result changed the current search")
+				}
+			}
+			if pending = send(toggle); pending == nil {
+				t.Fatal("enabling recursive scope did not schedule a scan")
+			}
+			for pending != nil {
+				updated, next := m.Update(pending())
+				m, pending = updated.(model), next
+			}
+			if got := strings.Join(names(m.visibleEntries()), ","); got != "root-match,subdirectory,child-match" {
+				t.Fatalf("recursive results = %q", got)
+			}
+			if recursive {
+				send(toggle)
+				assertRootOnly()
+			}
+			send(tea.KeyMsg{Type: tea.KeyEscape})
+			send(keyRunes('/'))
+			if m.searchCurrentDirOnly == recursive {
+				t.Fatal("a new search did not restore the configured scope")
+			}
+		})
 	}
 }
 

@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+### Added
+
+- Press Ctrl+T during a search to toggle subdirectories immediately. Set
+  `search.recursive: false` to start each search in the current directory only.
+
+### Changed
+
+- Print mode reads only the metadata needed for the displayed columns and
+  sort order. Name-only output with the default sort skips per-file metadata
+  and directory size scans and does not run hidden plug-in columns.
+
+### Fixed
+
+- Keep the required Name column visible when other columns fill the terminal.
+- Ignore stale directory loads and prevent Enter from opening an old selection
+  while a directory is loading.
+- Allow Ctrl+C to quit from input prompts and dialogs.
+- Resolve plug-in path placeholders correctly for relative print directories.
+
 ## [1.6.3] - 2026-12-23
 
 ### Fixed
