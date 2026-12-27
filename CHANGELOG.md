@@ -6,9 +6,14 @@
 
 - Press Ctrl+T during a search to toggle subdirectories immediately. Set
   `search.recursive: false` to start each search in the current directory only.
+- Press `.` to toggle dotfiles and dot-directories during a session. They are
+  shown when lx starts.
 
 ### Changed
 
+- Select the directory you just left when moving up with Backspace or `..`.
+- Cache recursive directory sizes for the session, including subdirectories.
+  Press Shift+R to clear the cache and recount the current listing.
 - Print mode reads only the metadata needed for the displayed columns and
   sort order. Name-only output with the default sort skips per-file metadata
   and directory size scans and does not run hidden plug-in columns.

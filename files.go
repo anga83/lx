@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/djherbis/times"
@@ -72,7 +73,7 @@ func filterEntries(entries []entry, query string) []entry {
 // scanSearchDirectory loads one directory for a recursive search. It returns
 // matching entries and child directories separately so the UI can show each
 // directory's results as soon as that directory has been scanned.
-func scanSearchDirectory(dir, query string, computeDirectorySizes bool, pluginColumns []pluginColumn, ignored map[string]bool) ([]entry, []string, error) {
+func scanSearchDirectory(dir, query string, computeDirectorySizes bool, pluginColumns []pluginColumn, hiddenName func(string) bool, sizeCache *directorySizeCache) ([]entry, []string, error) {
 	// Avoid recursively measuring every subdirectory at every search depth.
 	// Only matching directory rows need a displayed size.
 	entries, err := loadEntries(dir, false, nil)
@@ -82,19 +83,16 @@ func scanSearchDirectory(dir, query string, computeDirectorySizes bool, pluginCo
 	var matches []entry
 	var children []string
 	for _, item := range entries {
-		if item.isParent || item.isReturn || item.err != "" {
+		if item.isParent || item.isReturn || item.err != "" || hiddenName(item.name) {
 			continue
 		}
-		if item.isDir && !item.isSymlink && !ignored[item.name] {
+		if item.isDir && !item.isSymlink {
 			children = append(children, item.path)
-		}
-		if ignored[item.name] {
-			continue
 		}
 		if len(filterEntries([]entry{item}, query)) > 0 {
 			if item.isDir && computeDirectorySizes {
 				var sizeErr error
-				item.size, sizeErr = directorySize(item.path)
+				item.size, sizeErr = sizeCache.size(item.path)
 				if sizeErr != nil {
 					item.err = sizeErr.Error()
 				}
@@ -113,16 +111,21 @@ func scanSearchDirectory(dir, query string, computeDirectorySizes bool, pluginCo
 }
 
 func loadEntries(dir string, computeDirectorySizes bool, pluginColumns []pluginColumn) ([]entry, error) {
-	return readEntries(dir, entryLoadOptions{
+	return readEntries(dir, fullEntryLoadOptions(computeDirectorySizes, pluginColumns))
+}
+
+func fullEntryLoadOptions(computeDirectorySizes bool, pluginColumns []pluginColumn) entryLoadOptions {
+	return entryLoadOptions{
 		parent: true, stat: true, creation: true, rights: true, owner: true,
 		directorySizes: computeDirectorySizes, pluginColumns: pluginColumns,
-	})
+	}
 }
 
 type entryLoadOptions struct {
 	parent, stat, creation, rights, owner, directorySizes bool
 	pluginColumns                                         []pluginColumn
 	ignored                                               map[string]bool
+	sizeCache                                             *directorySizeCache
 }
 
 func readEntries(dir string, options entryLoadOptions) ([]entry, error) {
@@ -204,7 +207,7 @@ func readEntries(dir string, options entryLoadOptions) ([]entry, error) {
 			current.size = info.Size()
 		} else if current.isDir && options.directorySizes {
 			var infoErr error
-			current.size, infoErr = directorySize(path)
+			current.size, infoErr = options.sizeCache.size(path)
 			if infoErr != nil {
 				current.err = infoErr.Error()
 			}
@@ -221,26 +224,70 @@ func readEntries(dir string, options entryLoadOptions) ([]entry, error) {
 	return entries, nil
 }
 
-func directorySize(root string) (int64, error) {
-	var total int64
-	err := filepath.WalkDir(root, func(path string, item os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
+// A session keeps one cache until a recount replaces it. Directory loads and
+// recursive searches can run at the same time and share completed totals.
+type directorySizeCache struct {
+	mu    sync.Mutex
+	sizes map[string]int64
+}
+
+func (cache *directorySizeCache) size(root string) (int64, error) {
+	var sizes map[string]int64
+	if cache != nil {
+		cache.mu.Lock()
+		defer cache.mu.Unlock()
+		if cache.sizes == nil {
+			cache.sizes = make(map[string]int64)
 		}
-		if path == root || item.IsDir() {
-			return nil
+		sizes = cache.sizes
+		if size, ok := sizes[root]; ok {
+			return size, nil
 		}
-		info, err := item.Info()
-		if err != nil {
-			return err
-		}
-		if info.Mode().IsRegular() {
-			total += info.Size()
-		}
-		return nil
-	})
+	}
+	info, err := os.Lstat(root)
+	if err != nil {
+		return 0, fmt.Errorf("scan directory: %w", err)
+	}
+	if !info.IsDir() {
+		return 0, nil
+	}
+	total, err := directorySize(root, sizes)
 	if err != nil {
 		return total, fmt.Errorf("scan directory: %w", err)
+	}
+	return total, nil
+}
+
+// Each successful subtree is saved as its recursion unwinds. Pass a nil map
+// for one-off listings that do not need to keep directory totals.
+func directorySize(root string, sizes map[string]int64) (int64, error) {
+	if size, ok := sizes[root]; ok {
+		return size, nil
+	}
+	items, err := os.ReadDir(root)
+	if err != nil {
+		return 0, err
+	}
+	var total int64
+	for _, item := range items {
+		if item.IsDir() {
+			size, err := directorySize(filepath.Join(root, item.Name()), sizes)
+			total += size
+			if err != nil {
+				return total, err
+			}
+		} else if item.Type().IsRegular() {
+			info, err := item.Info()
+			if err != nil {
+				return total, err
+			}
+			if info.Mode().IsRegular() {
+				total += info.Size()
+			}
+		}
+	}
+	if sizes != nil {
+		sizes[root] = total
 	}
 	return total, nil
 }

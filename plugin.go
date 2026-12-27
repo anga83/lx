@@ -549,7 +549,7 @@ var builtinHotkeyKeys = map[string]bool{
 	"ctrl+c": true, "q": true, "up": true, "k": true, "down": true, "j": true,
 	"enter": true, "backspace": true, "tab": true, " ": true, "/": true,
 	"n": true, "d": true, "t": true, "s": true, "c": true, "m": true, "r": true,
-	"ctrl+r": true, "?": true, "v": true, "u": true, "y": true, "Y": true,
+	"ctrl+r": true, "R": true, ".": true, "?": true, "v": true, "u": true, "y": true, "Y": true,
 	"esc": true, "escape": true,
 }
 

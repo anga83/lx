@@ -53,7 +53,7 @@ func TestDirectorySizeIsRecursiveAndDoesNotFollowSymlinks(t *testing.T) {
 		t.Skipf("symlinks are unavailable: %v", err)
 	}
 
-	got, err := directorySize(root)
+	got, err := (&directorySizeCache{}).size(root)
 	if err != nil {
 		t.Fatal(err)
 	}

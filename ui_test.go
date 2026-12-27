@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
@@ -9,6 +11,160 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mattn/go-runewidth"
 )
+
+func TestDirectorySizesStayCachedUntilRecount(t *testing.T) {
+	root := t.TempDir()
+	child := filepath.Join(root, "child")
+	nested := filepath.Join(child, "nested")
+	empty := filepath.Join(child, "empty")
+	for _, path := range []string{nested, empty} {
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(path, text string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data := filepath.Join(nested, "file.txt")
+	write(data, "abc")
+
+	m := newModel(root, sortByName, false)
+	loaded, _ := m.Update(m.Init()())
+	m = loaded.(model)
+	press := func(key tea.KeyMsg) {
+		t.Helper()
+		updated, cmd := m.Update(key)
+		if cmd == nil {
+			t.Fatal("expected a directory load")
+		}
+		updated, _ = updated.Update(cmd())
+		m = updated.(model)
+		if m.err != "" {
+			t.Fatal(m.err)
+		}
+	}
+	assertSize := func(name string, want int64) {
+		t.Helper()
+		for _, item := range m.visibleEntries() {
+			if item.name == name {
+				if item.size != want {
+					t.Fatalf("%s size = %d, want %d", name, item.size, want)
+				}
+				return
+			}
+		}
+		t.Fatalf("%s missing from %s", name, m.dir)
+	}
+	assertSize("child", 3)
+	write(data, "longer-content")
+	write(filepath.Join(empty, "new.txt"), "new")
+
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+	back := tea.KeyMsg{Type: tea.KeyBackspace}
+	m.cursor = 1
+	press(enter)
+	assertSize("nested", 3)
+	assertSize("empty", 0)
+	press(back)
+	assertSize("child", 3)
+	press(tea.KeyMsg{Type: tea.KeyCtrlR})
+	assertSize("child", 3)
+
+	m.cursor = 1
+	press(enter)
+	press(keyRunes('R'))
+	assertSize("nested", int64(len("longer-content")))
+	assertSize("empty", int64(len("new")))
+	press(back)
+	assertSize("child", int64(len("longer-content")+len("new")))
+}
+
+func TestGoingUpSelectsTheDirectoryJustLeft(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "child")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".hidden", "ahead.txt", "ignored.txt"} {
+		if err := os.WriteFile(filepath.Join(root, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, key := range []tea.KeyType{tea.KeyBackspace, tea.KeyEnter} {
+		t.Run(key.String(), func(t *testing.T) {
+			config := defaultConfig()
+			config.ignoredEntries = []string{"ignored.txt"}
+			m := newModelWithConfig(dir, config)
+			m.hideDotfiles = true
+			loaded, _ := m.Update(m.Init()())
+			loading, cmd := loaded.Update(tea.KeyMsg{Type: key})
+			if cmd == nil {
+				t.Fatal("moving up did not load the parent")
+			}
+			loaded, _ = loading.Update(cmd())
+			m = loaded.(model)
+			if got := m.visibleEntries()[m.cursor].path; got != dir {
+				t.Errorf("selected %q after moving up, want %q", got, dir)
+			}
+		})
+	}
+}
+
+func TestDotfileToggleAffectsListingAndRecursiveSearch(t *testing.T) {
+	root := t.TempDir()
+	hiddenDir := filepath.Join(root, ".hidden")
+	if err := os.Mkdir(hiddenDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{
+		filepath.Join(root, ".root.txt"),
+		filepath.Join(root, ".ignored.txt"),
+		filepath.Join(root, "visible.txt"),
+		filepath.Join(hiddenDir, "nested.txt"),
+	} {
+		if err := os.WriteFile(file, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	config := defaultConfig()
+	config.ignoredEntries = []string{".ignored.txt"}
+	m := newModelWithConfig(root, config)
+	updated, _ := m.Update(m.Init()())
+	m = updated.(model)
+	assertNames := func(want string) {
+		t.Helper()
+		if got := strings.Join(names(m.visibleEntries()), ","); got != want {
+			t.Fatalf("visible entries = %q, want %q", got, want)
+		}
+	}
+	send := func(key tea.KeyMsg) {
+		t.Helper()
+		updated, cmd := m.Update(key)
+		for cmd != nil {
+			updated, cmd = updated.Update(cmd())
+		}
+		m = updated.(model)
+	}
+	assertNames("..,.hidden,.root.txt,visible.txt")
+	m.cursor = len(m.visibleEntries()) - 1
+	send(keyRunes('.'))
+	assertNames("..,visible.txt")
+	if m.visibleEntries()[m.cursor].name != "visible.txt" {
+		t.Fatal("toggling dotfiles moved the selection off a visible entry")
+	}
+	send(keyRunes('/'))
+	send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(".txt")})
+	assertNames("visible.txt")
+
+	send(tea.KeyMsg{Type: tea.KeyEscape})
+	send(keyRunes('.'))
+	send(keyRunes('/'))
+	send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(".txt")})
+	assertNames(".root.txt,visible.txt,.hidden,nested.txt")
+}
 
 func TestColumnLayoutKeepsNameAtNarrowWidths(t *testing.T) {
 	m := model{columns: []columnID{columnSize, columnModified, columnRights, columnName}}
@@ -94,11 +250,14 @@ func TestHelpLinesRespectWidth(t *testing.T) {
 
 func TestHelpLinesCompactFallback(t *testing.T) {
 	lines := newHelpModel().helpLines(30)
-	if len(lines) != 6 {
-		t.Fatalf("compact help has %d lines, want 6", len(lines))
+	if len(lines) != 7 {
+		t.Fatalf("compact help has %d lines, want 7", len(lines))
 	}
 	if !strings.HasPrefix(lines[0], "Help · lx v") {
 		t.Errorf("compact help title = %q, want prefix \"Help · lx v\"", lines[0])
+	}
+	if !strings.Contains(strings.Join(lines, "\n"), ". dotfiles · Shift+R recount") {
+		t.Fatal("compact help omitted the dotfile or recount shortcut")
 	}
 }
 

@@ -106,14 +106,16 @@ Windows, run the downloaded or built `lx.exe` the same way.
 | `Tab` | Follow the selected symlink (file links navigate to the target's parent) |
 | `y` / `Y` | Copy the selected entry's name / absolute path to the clipboard |
 | `Space` | Preview the selected file or directory in Quick Look (macOS; not while searching) |
-| `Backspace` | Go to the parent directory; while searching, delete the last query character and exit search when empty |
+| `Backspace` | Go to the parent directory and select the directory you left; while searching, delete the last query character and exit search when empty |
+| `.` | Toggle files and directories whose names start with a dot (shown at launch) |
 | `/` | Start a live search in the current directory |
 | `Ctrl+T` | Toggle between the current directory and all subdirectories during a search |
 | `Esc` | Clear and exit search; otherwise close help |
 | `n` / `d` / `t` / `s` | Sort by name / displayed date / type / size |
 | `c` / `m` | Use creation / modification dates |
 | `r` | Reverse the current sort order |
-| `Ctrl+R` | Reload the current directory |
+| `Ctrl+R` | Reload the current directory using cached directory sizes |
+| `Shift+R` | Clear the directory size cache and reload the current directory |
 | `v` | Open temporary column selection |
 | `u` | Temporarily toggle the summary line |
 | `?` | Toggle help |
@@ -300,12 +302,20 @@ summary counts, and the summary total size are unaffected.
 
 When `summary.enabled` is `true`, `lx` shows direct directory/file counts and
 the total size above the status line. With a search active, the summary covers
-only the matching entries. Directory sizes are recursive; the summary adds
-the sizes of the visible entries. Press `u` during a session to temporarily
-toggle the summary; changes to the summary, columns, sorting, and date source
-are not saved when quitting.
+only the matching entries. Directory sizes are recursive. Press `u` during a
+session to temporarily toggle the summary. Changes to the summary, columns,
+sorting, and date source are not saved when quitting.
+
+Press `.` outside search to show or hide dotfiles and dot-directories for the
+rest of the session. Hidden dot-directories are skipped in recursive searches,
+and `ignored_entries` still applies. The summary for the unfiltered directory
+and its recursive size calculations continue to include dotfiles.
 
 Recursive directory sizes are loaded only while the `size` column is selected;
 when it is hidden, directories sort as size zero if sorting by size. With
 `directory-size: false`, directory Size cells show `-` even when the column is
-selected. File sizes are always available.
+selected. File sizes are always available. The first size calculation caches
+the totals for every subdirectory it scans. Moving between directories reuses
+those totals during the current session. After files change on disk, press
+`Shift+R` outside search to clear the session cache and recount the current
+listing. Other directories are measured again when needed.

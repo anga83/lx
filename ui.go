@@ -40,6 +40,7 @@ type model struct {
 	status                []string
 	showSummary           bool
 	disableDirectorySizes bool
+	sizeCache             *directorySizeCache
 	quickLook             quickLookMode
 	columnsDialog         bool
 	loading               bool
@@ -50,6 +51,7 @@ type model struct {
 	openPromptPath        string
 	openPromptName        string
 	ignoredEntries        map[string]bool
+	hideDotfiles          bool
 	dateFormat            *compiledDateFormat
 	relativeFormat        bool
 	relativeTimeFormat    *compiledDateFormat
@@ -154,6 +156,7 @@ func newModelWithConfig(dir string, config appConfig) model {
 		useCreationTime: config.useCreationTime, columns: append([]columnID(nil), config.columns...),
 		status: append([]string{}, config.status...), showSummary: config.showSummary,
 		disableDirectorySizes: config.disableDirectorySizes,
+		sizeCache:             &directorySizeCache{},
 		searchDefaultLocal:    config.searchCurrentDirOnly,
 		quickLook:             config.quickLook,
 		ignoredEntries:        ignoredEntrySet(config.ignoredEntries),
@@ -256,11 +259,13 @@ func (m model) load() tea.Cmd {
 	dir := m.dir
 	useCreationTime := m.useCreationTime
 	computeDirectorySizes := !m.disableDirectorySizes && containsColumn(m.columns, columnSize)
+	options := fullEntryLoadOptions(computeDirectorySizes, m.pluginColumns)
+	options.sizeCache = m.sizeCache
 	returnTargetDir := m.returnTargetDir
 	returnFromDir := m.returnFromDir
 	returnSymlinkPath := m.returnSymlinkPath
 	return func() tea.Msg {
-		entries, err := loadEntries(dir, computeDirectorySizes, m.pluginColumns)
+		entries, err := readEntries(dir, options)
 		if err == nil {
 			if dir == returnTargetDir && returnFromDir != "" && returnSymlinkPath != "" {
 				entries = append(entries, entry{
@@ -298,14 +303,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.cursor, m.offset = 0, 0
 		sortEntriesWithDateSource(m.entries, m.mode, m.reverse, m.useCreationTime)
 		if m.selectAfterLoad != "" {
-			for i, item := range m.entries {
-				if item.path == m.selectAfterLoad {
-					m.cursor = i
-					break
-				}
-			}
+			m.keepSelection(m.selectAfterLoad)
 			m.selectAfterLoad = ""
-			m.keepCursorVisible()
 		}
 		if m.searchActive && m.searchQuery != "" {
 			cmd := m.refreshSearch()
@@ -556,9 +555,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.cursor < len(entries) && (entries[m.cursor].isDir || entries[m.cursor].isReturn) {
 				selected := entries[m.cursor]
 				m.closeSearch()
-				if selected.isReturn {
+				switch {
+				case selected.isReturn:
 					m.selectAfterLoad = m.returnSymlinkPath
-				} else {
+				case selected.isParent:
+					m.selectAfterLoad = m.dir
+				default:
 					m.selectAfterLoad = ""
 				}
 				m.clearSymlinkReturn()
@@ -575,7 +577,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			parent := filepath.Dir(m.dir)
 			if parent != m.dir {
 				m.clearSymlinkReturn()
-				m.selectAfterLoad = ""
+				m.selectAfterLoad = m.dir
 				m.dir = parent
 				cmd := m.startLoad()
 				return m, cmd
@@ -632,6 +634,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+r":
 			cmd := m.startLoad()
 			return m, cmd
+		case "R":
+			// In-flight commands retain the previous cache and cannot
+			// repopulate the new one with totals from before the recount.
+			m.sizeCache = &directorySizeCache{}
+			cmd := m.startLoad()
+			return m, cmd
+		case ".":
+			selected := ""
+			entries := m.visibleEntries()
+			if m.cursor < len(entries) {
+				selected = entries[m.cursor].path
+			}
+			m.hideDotfiles = !m.hideDotfiles
+			m.keepSelection(selected)
 		case "?":
 			m.showHelp = !m.showHelp
 		case "v":
@@ -685,7 +701,7 @@ func (m *model) refreshSearch() tea.Cmd {
 	}
 	matches := filterEntries(m.entries, m.searchQuery)
 	for _, item := range matches {
-		if !item.isParent && !item.isReturn && !m.ignoredEntries[item.name] {
+		if !item.isParent && !item.isReturn && !m.hiddenName(item.name) {
 			m.filteredEntries = append(m.filteredEntries, item)
 		}
 	}
@@ -697,7 +713,7 @@ func (m *model) refreshSearch() tea.Cmd {
 	m.searchGroups = make(map[string][]entry)
 	m.searchGroups[filepath.Clean(m.dir)] = m.filteredEntries
 	for _, item := range m.entries {
-		if item.isDir && !item.isParent && !item.isReturn && !item.isSymlink && !m.ignoredEntries[item.name] {
+		if item.isDir && !item.isParent && !item.isReturn && !item.isSymlink && !m.hiddenName(item.name) {
 			path := filepath.Clean(item.path)
 			m.searchQueue = append(m.searchQueue, path)
 			m.searchQueued[path] = true
@@ -719,12 +735,9 @@ func (m *model) nextRecursiveSearch() tea.Cmd {
 	computeDirectorySizes := !m.disableDirectorySizes && containsColumn(m.columns, columnSize)
 	mode, reverse, useCreationTime := m.mode, m.reverse, m.useCreationTime
 	columns := append([]pluginColumn(nil), m.pluginColumns...)
-	ignored := make(map[string]bool, len(m.ignoredEntries))
-	for name, value := range m.ignoredEntries {
-		ignored[name] = value
-	}
+	hiddenName, sizeCache := m.hiddenName, m.sizeCache
 	return func() tea.Msg {
-		entries, children, err := scanSearchDirectory(dir, query, computeDirectorySizes, columns, ignored)
+		entries, children, err := scanSearchDirectory(dir, query, computeDirectorySizes, columns, hiddenName, sizeCache)
 		sortEntriesWithDateSource(entries, mode, reverse, useCreationTime)
 		return recursiveSearchMsg{generation: generation, dir: dir, entries: entries, children: children, err: err}
 	}
@@ -789,24 +802,36 @@ func (m model) visibleEntries() []entry {
 	if m.searchQuery != "" {
 		return m.filteredEntries
 	}
-	return m.applyIgnoreFilter(m.entries)
-}
-
-// applyIgnoreFilter hides configured entries from the list view only; they
-// remain in m.entries so sizes and the summary still include them. The parent
-// row and the symlink return row are never hidden.
-func (m model) applyIgnoreFilter(entries []entry) []entry {
-	if len(m.ignoredEntries) == 0 {
-		return entries
+	if !m.hideDotfiles && len(m.ignoredEntries) == 0 {
+		return m.entries
 	}
-	kept := make([]entry, 0, len(entries))
-	for _, item := range entries {
-		if m.ignoredEntries[item.name] && !item.isParent && !item.isReturn {
+	kept := make([]entry, 0, len(m.entries))
+	for _, item := range m.entries {
+		if !item.isParent && !item.isReturn && m.hiddenName(item.name) {
 			continue
 		}
 		kept = append(kept, item)
 	}
 	return kept
+}
+
+func (m model) hiddenName(name string) bool {
+	return m.ignoredEntries[name] || (m.hideDotfiles && strings.HasPrefix(name, "."))
+}
+
+func (m *model) keepSelection(path string) {
+	entries := m.visibleEntries()
+	m.cursor = min(m.cursor, max(0, len(entries)-1))
+	m.offset = min(m.offset, max(0, len(entries)-m.listHeight()))
+	if path != "" {
+		for i, item := range entries {
+			if item.path == path {
+				m.cursor = i
+				break
+			}
+		}
+	}
+	m.keepCursorVisible()
 }
 
 // summaryEntries mirrors the summary's existing semantics: it covers all
@@ -1066,7 +1091,9 @@ func (m model) helpSections() []helpSection {
 		{label: "View", pairs: []helpPair{
 			{"v", "columns"},
 			{"u", "summary"},
+			{".", "toggle dotfiles"},
 			{"Ctrl+R", "reload"},
+			{"Shift+R", "recount sizes"},
 		}},
 		{label: "General", pairs: []helpPair{
 			{"q", "quit"},
@@ -1102,6 +1129,7 @@ func (m model) helpLines(width int) []string {
 			fit("Search / · Ctrl+T scope · Esc clear", width),
 			fit("Sort n name · d date · t type · s size · c creation · m modified · r reverse", width),
 			fit("Columns v · Reload Ctrl+R · Summary u · Copy y name · Y path", width),
+			fit(". dotfiles · Shift+R recount", width),
 			fit("Close ?/Esc · Quit q", width),
 		}
 	}
