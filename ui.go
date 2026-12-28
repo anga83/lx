@@ -399,6 +399,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.keepCursorVisible()
+		return m, tea.ClearScreen
 	case tea.KeyMsg:
 		if msg.Type == tea.KeyCtrlC {
 			return m, tea.Quit
@@ -653,9 +654,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cursor = 0
 			m.offset = 0
 		case "ctrl+r":
-			cmd := m.startLoad()
-			return m, cmd
-		case "R":
 			// In-flight commands retain the previous cache and cannot
 			// repopulate the new one with totals from before the recount.
 			m.sizeCache = &directorySizeCache{}
@@ -1115,7 +1113,6 @@ func (m model) helpSections() []helpSection {
 			{"u", "summary"},
 			{".", "toggle dotfiles"},
 			{"Ctrl+R", "reload"},
-			{"Shift+R", "recount sizes"},
 		}},
 		{label: "General", pairs: []helpPair{
 			{"q", "quit"},
@@ -1151,7 +1148,7 @@ func (m model) helpLines(width int) []string {
 			fit("Search / · Ctrl+T scope · Esc clear", width),
 			fit("Sort n name · d date · t type · s size · c creation · m modified · r reverse", width),
 			fit("Columns v · Reload Ctrl+R · Summary u · Copy y name · Y path", width),
-			fit(". dotfiles · Shift+R recount", width),
+			fit(". dotfiles", width),
 			fit("Close ?/Esc · Quit q", width),
 		}
 	}

@@ -114,8 +114,7 @@ Windows, run the downloaded or built `lx.exe` the same way.
 | `n` / `d` / `t` / `s` | Sort by name / displayed date / type / size |
 | `c` / `m` | Use creation / modification dates |
 | `r` | Reverse the current sort order |
-| `Ctrl+R` | Reload the current directory using cached directory sizes |
-| `Shift+R` | Clear the directory size cache and reload the current directory |
+| `Ctrl+R` | Clear the directory size cache and reload the current directory |
 | `v` | Open temporary column selection |
 | `u` | Temporarily toggle the summary line |
 | `?` | Toggle help |
@@ -126,7 +125,7 @@ their usual shortcuts. Search does not require confirmation: results update as
 you type, and `Enter` can be used immediately. Opening a directory ends the
 search. Searches include subdirectories by default. `Ctrl+T` immediately
 applies the other scope to the current query. Each new search starts with the
-configured scope. Clicking a row selects it.
+configured scope. Use the arrow keys to select a row.
 
 Creation dates are shown when the operating system and filesystem provide
 them; otherwise the date cell displays `—`. Unreadable entries are marked and
@@ -317,7 +316,7 @@ when it is hidden, directories sort as size zero if sorting by size. With
 selected. File sizes are always available. The first size calculation caches
 the totals for every subdirectory it scans. Moving between directories reuses
 those totals during the current session. After files change on disk, press
-`Shift+R` outside search to clear the session cache and recount the current
+`Ctrl+R` outside search to clear the session cache and recount the current
 listing. Other directories are measured again when needed.
 
 ## Release checks
@@ -326,3 +325,5 @@ GitHub Actions runs the Go tests and checks the executable from Command Prompt
 and PowerShell on Windows. The Release workflow runs these same checks on the
 tagged commit before publishing downloads. The Windows workflow also runs
 automatically on branch pushes and pull requests.
+
+Text can be selected and copied using your terminal’s selection and copy shortcuts.

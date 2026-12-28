@@ -1,5 +1,7 @@
 # Changelog
 
+- Ctrl+R now refreshes directory sizes; terminal text selection is available.
+
 ## [Unreleased]
 
 ## [1.7.1] - 2026-12-27

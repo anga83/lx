@@ -71,17 +71,10 @@ func TestDirectorySizesStayCachedUntilRecount(t *testing.T) {
 	press(back)
 	assertSize("child", 3)
 	press(tea.KeyMsg{Type: tea.KeyCtrlR})
-	assertSize("child", 3)
+	assertSize("child", int64(len("longer-content")+len("new")))
 
 	m.cursor = 1
 	press(enter)
-	m.cursor = 0
-	press(enter)
-	assertSize("child", 3)
-
-	m.cursor = 1
-	press(enter)
-	press(keyRunes('R'))
 	assertSize("nested", int64(len("longer-content")))
 	assertSize("empty", int64(len("new")))
 	press(back)
@@ -335,7 +328,7 @@ func TestHelpLinesCompactFallback(t *testing.T) {
 	if !strings.HasPrefix(lines[0], "Help · lx v") {
 		t.Errorf("compact help title = %q, want prefix \"Help · lx v\"", lines[0])
 	}
-	if !strings.Contains(strings.Join(lines, "\n"), ". dotfiles · Shift+R recount") {
+	if !strings.Contains(strings.Join(lines, "\n"), ". dotfiles") {
 		t.Fatal("compact help omitted the dotfile or recount shortcut")
 	}
 }

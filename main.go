@@ -124,7 +124,7 @@ func main() {
 		return
 	}
 
-	program := tea.NewProgram(newModelWithConfig(dir, config), tea.WithAltScreen(), tea.WithMouseCellMotion())
+	program := tea.NewProgram(newModelWithConfig(dir, config), tea.WithAltScreen())
 	if _, err := program.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "lx: %v\n", err)
 		os.Exit(1)
