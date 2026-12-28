@@ -1,6 +1,7 @@
 # Changelog
 
-- Ctrl+R now refreshes directory sizes; terminal text selection is available.
+- Ctrl+R now refreshes directory sizes; click a row to select it and use the
+  terminal’s selection modifier to select text.
 
 ## [Unreleased]
 

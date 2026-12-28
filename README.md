@@ -125,7 +125,7 @@ their usual shortcuts. Search does not require confirmation: results update as
 you type, and `Enter` can be used immediately. Opening a directory ends the
 search. Searches include subdirectories by default. `Ctrl+T` immediately
 applies the other scope to the current query. Each new search starts with the
-configured scope. Use the arrow keys to select a row.
+configured scope. Use the arrow keys or click a row to select it.
 
 Creation dates are shown when the operating system and filesystem provide
 them; otherwise the date cell displays `—`. Unreadable entries are marked and
@@ -326,4 +326,6 @@ and PowerShell on Windows. The Release workflow runs these same checks on the
 tagged commit before publishing downloads. The Windows workflow also runs
 automatically on branch pushes and pull requests.
 
-Text can be selected and copied using your terminal’s selection and copy shortcuts.
+To select terminal text while mouse support is enabled, hold Shift while selecting
+(in many terminals), then use the terminal’s copy shortcut. The modifier and
+shortcut depend on the terminal and its configuration.
