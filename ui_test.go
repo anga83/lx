@@ -366,3 +366,20 @@ func TestHelpViewRendersHelpBlock(t *testing.T) {
 	}
 	t.Logf("rendered help view at 80x30:\n%s", view)
 }
+
+func TestSelectedText(t *testing.T) {
+	for _, tc := range []struct {
+		line       string
+		start, end int
+		want       string
+	}{
+		{"lx  /tmp/demo", 4, 7, "/tmp"},
+		{"lx  /tmp/demo", 7, 4, "/tmp"},
+		{"äö abc", 0, 1, "äö"},
+		{"hello", 2, 2, ""},
+	} {
+		if got := selectedText(tc.line, tc.start, tc.end); got != tc.want {
+			t.Errorf("selectedText(%q, %d, %d) = %q, want %q", tc.line, tc.start, tc.end, got, tc.want)
+		}
+	}
+}

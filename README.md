@@ -326,6 +326,7 @@ and PowerShell on Windows. The Release workflow runs these same checks on the
 tagged commit before publishing downloads. The Windows workflow also runs
 automatically on branch pushes and pull requests.
 
-To select terminal text while mouse support is enabled, hold Shift while selecting
-(in many terminals), then use the terminal’s copy shortcut. The modifier and
-shortcut depend on the terminal and its configuration.
+Drag across text in the title, status, or help lines to select and copy it
+to the clipboard when the mouse button is released. Clicking an entry selects it.
+For native terminal selection, turn off mouse reporting in the terminal; in
+Apple Terminal, Command-R toggles it. Turn it back on for entry clicks.

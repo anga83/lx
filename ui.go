@@ -13,63 +13,67 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 )
 
 type model struct {
-	dir                   string
-	entries               []entry
-	filteredEntries       []entry
-	searchQuery           string
-	searchActive          bool
-	searchCurrentDirOnly  bool
-	searchDefaultLocal    bool
-	searching             bool
-	searchGeneration      uint64
-	searchErrors          int
-	searchQueue           []string
-	searchQueued          map[string]bool
-	searchGroups          map[string][]entry
-	cursor                int
-	offset                int
-	width                 int
-	height                int
-	mode                  sortMode
-	reverse               bool
-	columns               []columnID
-	status                []string
-	showSummary           bool
-	disableDirectorySizes bool
-	sizeCache             *directorySizeCache
-	quickLook             quickLookMode
-	columnsDialog         bool
-	loading               bool
-	loadGeneration        uint64
-	showHelp              bool
-	useCreationTime       bool
-	openPrompt            bool
-	openPromptPath        string
-	openPromptName        string
-	ignoredEntries        map[string]bool
-	hideDotfiles          bool
-	dateFormat            *compiledDateFormat
-	relativeFormat        bool
-	relativeTimeFormat    *compiledDateFormat
-	returnTargetDir       string
-	returnFromDir         string
-	returnSymlinkPath     string
-	selectAfterLoad       string
-	pluginColumns         []pluginColumn
-	pluginHotkeys         []pluginHotkey
-	pluginPromptHotkey    *pluginHotkey
-	pluginPromptEntry     entry
-	pluginConfirm         bool
-	pluginInputActive     bool
-	pluginInput           string
-	flash                 string
-	flashSeq              int
-	warning               string
-	err                   string
+	textSelecting               bool
+	textRow, textStart, textEnd int
+	textLine                    string
+	dir                         string
+	entries                     []entry
+	filteredEntries             []entry
+	searchQuery                 string
+	searchActive                bool
+	searchCurrentDirOnly        bool
+	searchDefaultLocal          bool
+	searching                   bool
+	searchGeneration            uint64
+	searchErrors                int
+	searchQueue                 []string
+	searchQueued                map[string]bool
+	searchGroups                map[string][]entry
+	cursor                      int
+	offset                      int
+	width                       int
+	height                      int
+	mode                        sortMode
+	reverse                     bool
+	columns                     []columnID
+	status                      []string
+	showSummary                 bool
+	disableDirectorySizes       bool
+	sizeCache                   *directorySizeCache
+	quickLook                   quickLookMode
+	columnsDialog               bool
+	loading                     bool
+	loadGeneration              uint64
+	showHelp                    bool
+	useCreationTime             bool
+	openPrompt                  bool
+	openPromptPath              string
+	openPromptName              string
+	ignoredEntries              map[string]bool
+	hideDotfiles                bool
+	dateFormat                  *compiledDateFormat
+	relativeFormat              bool
+	relativeTimeFormat          *compiledDateFormat
+	returnTargetDir             string
+	returnFromDir               string
+	returnSymlinkPath           string
+	selectAfterLoad             string
+	pluginColumns               []pluginColumn
+	pluginHotkeys               []pluginHotkey
+	pluginPromptHotkey          *pluginHotkey
+	pluginPromptEntry           entry
+	pluginConfirm               bool
+	pluginInputActive           bool
+	pluginInput                 string
+	flash                       string
+	flashSeq                    int
+	warning                     string
+	err                         string
 }
 
 type loadedMsg struct {
@@ -387,13 +391,28 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.flash = ""
 		}
 	case tea.MouseMsg:
-		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft && !m.loading && m.err == "" {
+		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft {
+			m.textSelecting = false
+			m.textLine = ""
 			row := msg.Y - 3
-			if row >= 0 && row < m.listHeight() {
-				index := m.offset + row
-				if index < len(m.visibleEntries()) {
-					m.cursor = index
+			if !m.loading && m.err == "" && row >= 0 && row < m.listHeight() && m.offset+row < len(m.visibleEntries()) {
+				m.cursor = m.offset + row
+			} else {
+				lines := strings.Split(m.View(), "\n")
+				if msg.Y >= 0 && msg.Y < len(lines) {
+					m.textSelecting = true
+					m.textRow, m.textStart, m.textEnd = msg.Y, msg.X, msg.X
+					m.textLine = ansi.Strip(lines[msg.Y])
 				}
+			}
+		} else if m.textSelecting && msg.Action == tea.MouseActionMotion {
+			m.textEnd = msg.X
+		} else if m.textSelecting && msg.Action == tea.MouseActionRelease {
+			m.textSelecting = false
+			m.textEnd = msg.X
+			selected := selectedText(m.textLine, m.textStart, m.textEnd)
+			if selected != "" {
+				return m, copyEntryCmd(selected, "text")
 			}
 		}
 	case tea.WindowSizeMsg:
@@ -1058,7 +1077,40 @@ func (m model) View() string {
 		}
 	}
 	lines = append(lines, fit(status, width))
+	if m.textLine != "" && m.textRow >= 0 && m.textRow < len(lines) && m.textStart != m.textEnd {
+		start, end := min(m.textStart, m.textEnd), max(m.textStart, m.textEnd)
+		var before, selected, after strings.Builder
+		col := 0
+		for _, r := range m.textLine {
+			w := runewidth.RuneWidth(r)
+			if col < start {
+				before.WriteRune(r)
+			} else if col <= end {
+				selected.WriteRune(r)
+			} else {
+				after.WriteRune(r)
+			}
+			col += w
+		}
+		lines[m.textRow] = before.String() + lipgloss.NewStyle().Reverse(true).Render(selected.String()) + after.String()
+	}
 	return strings.Join(lines, "\n")
+}
+
+func selectedText(line string, a, b int) string {
+	if a == b {
+		return ""
+	}
+	start, end := min(a, b), max(a, b)
+	var result strings.Builder
+	col := 0
+	for _, r := range line {
+		if col >= start && col <= end {
+			result.WriteRune(r)
+		}
+		col += runewidth.RuneWidth(r)
+	}
+	return strings.TrimRight(result.String(), " ")
 }
 
 func (m model) viewWidth() int {

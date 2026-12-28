@@ -1,7 +1,7 @@
 # Changelog
 
-- Ctrl+R now refreshes directory sizes; click a row to select it and use the
-  terminal’s selection modifier to select text.
+- Ctrl+R now refreshes directory sizes; drag across title, status, or help text
+  to copy it, while entry clicks continue to select files.
 
 ## [Unreleased]
 
