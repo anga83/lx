@@ -1,9 +1,19 @@
 # Changelog
 
-- Ctrl+R now refreshes directory sizes; drag across title, status, or help text
-  to copy it, while entry clicks continue to select files.
-
 ## [Unreleased]
+
+## [1.7.2] - 2026-12-28
+
+### Changed
+
+- Ctrl+R reloads the directory and refreshes cached directory sizes; Shift+R
+  is no longer needed.
+- Drag across title, status, or help text to copy it while entry clicks continue
+  to select files.
+
+### Fixed
+
+- Redraw the terminal display when its size changes.
 
 ## [1.7.1] - 2026-12-27
 
